@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"io/fs"
 	"log"
 	"net"
@@ -14,6 +15,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -388,6 +390,24 @@ func (a *App) state(mins int) map[string]any {
 		"polls": sortedPolls(d.Polls), "boxEvents": bev, "troubles": tr, "mass": mass, "settings": set, "questions": questions, "findings": a.diagnose()}
 }
 
+// runningVersion asks whoever holds our port. Empty means it is not Wi-Fi Doctor.
+func runningVersion(url string) string {
+	c := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{Proxy: nil}}
+	r, err := c.Get(url + "api/state?min=10")
+	if err != nil {
+		return ""
+	}
+	defer r.Body.Close()
+	var s struct {
+		Version  string `json:"version"`
+		Platform string `json:"platform"`
+	}
+	if json.NewDecoder(io.LimitReader(r.Body, 32<<20)).Decode(&s) != nil || s.Platform == "" {
+		return ""
+	}
+	return nz(s.Version, "unknown")
+}
+
 func main() {
 	demo := flag.Bool("demo", false, "show invented data instead of a real network")
 	port := flag.Int("port", 8377, "local port")
@@ -430,17 +450,28 @@ func main() {
 	url := "http://" + addr + "/"
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
-		log.Printf("Wi-Fi Doctor seems to be running already. Open %s in your browser.", url)
-		if !*noOpen {
-			openURL(url)
+		v := runningVersion(url)
+		switch v {
+		case appVersion:
+			log.Printf("Wi-Fi Doctor %s is running already. Open %s in your browser.", v, url)
+			if !*noOpen {
+				openURL(url)
+			}
+		case "":
+			log.Printf("Another program uses port %d. Close it, or start with -port %d.", *port, *port+1)
+		default:
+			log.Printf("NOT STARTED. This is version %s, but version %s is still running.\nClose the window of the old one or press Ctrl+C there, then start this one again.", appVersion, v)
+			if runtime.GOOS == "linux" {
+				log.Print("If you cannot find that window: pkill -x wifi-doctor")
+			}
 		}
-		time.Sleep(4 * time.Second)
+		time.Sleep(4 * time.Second) // on Windows the window closes right after this
 		os.Exit(1)
 	}
 	a.run(ctx)
 	srv := &http.Server{Handler: a.handler(addr), ReadHeaderTimeout: 10 * time.Second}
 	go srv.Serve(ln)
-	log.Printf("Wi-Fi Doctor is running.\n\n  Open %s in your browser.\n\nKeep this window open while measuring. Press Ctrl+C to stop.", url)
+	log.Printf("Wi-Fi Doctor %s is running.\n\n  Open %s in your browser.\n\nKeep this window open while measuring. Press Ctrl+C to stop.", appVersion, url)
 	if !*noOpen {
 		if err := openURL(url); err != nil {
 			log.Print("The browser could not be opened automatically.")

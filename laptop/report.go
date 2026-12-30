@@ -24,7 +24,7 @@ func maskMAC(s string) string { return reMAC.ReplaceAllString(s, "$1$2..$2..$2$3
 
 // mask removes what identifies the household to outsiders.
 func mask(s string) string {
-	s = maskAddrs(s)
+	s = rePoP.ReplaceAllString(maskAddrs(s), "$1: [removed]")
 	s = reMail.ReplaceAllString(s, "[mail address]")
 	return reLong.ReplaceAllString(s, "[number]")
 }
@@ -199,9 +199,9 @@ func (a *App) report() string {
 	a.reportJoins(p)
 
 	p("\n## Our Wi-Fi radios (strongest reading of each)")
-	p("| Name | Radio | Brand | Band | Ch | Width | dBm | Type | Security | PMF | 802.11r | Channel busy %% | Clients | Heard in scans |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+	p("| Name | Radio | Brand | Band | Ch | Width | dBm | Type | Security | PMF | RSN Override | 802.11r | Channel busy %% | Clients | Heard in scans |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
 	for _, x := range a.ownAPs() {
-		p("| %s | %s | %s | %s | %d | %d | %d | %s | %s %s | %s | %v | %s | %s | %d/%d |", cell(x.SSID), maskMAC(x.BSSID), nz(x.Vendor, "?"), x.Band, x.Channel, x.Width, x.Signal, x.Standard, x.Security, strings.Join(x.AKMs, "/"), nz(x.PMF, "?"), x.FT, opt(x.Util), opt(x.Stations), d.SeenN[x.BSSID], d.Scans)
+		p("| %s | %s | %s | %s | %d | %d | %d | %s | %s %s | %s | %s | %v | %s | %s | %d/%d |", cell(x.SSID), maskMAC(x.BSSID), nz(x.Vendor, "?"), x.Band, x.Channel, x.Width, x.Signal, x.Standard, x.Security, strings.Join(x.AKMs, "/"), nz(x.PMF, "?"), nz(strings.Join(x.Override, "; "), "none seen"), x.FT, opt(x.Util), opt(x.Stations), d.SeenN[x.BSSID], d.Scans)
 	}
 	type k struct {
 		b string
@@ -282,7 +282,7 @@ func (a *App) report() string {
 		p("\n## %s at %s", cell(f.Model), f.IP)
 		p("- Read %s, FRITZ!OS %s, running for %s", ts(f.Fetched), f.Firmware, dur(f.UptimeSec*1000))
 		if f.DHCP != nil {
-			p("- Address range: %s", mask(js(f.DHCP)))
+			p("- Address range: %s to %s, DHCP server %s, DNS handed out: %s", f.DHCP["from"], f.DHCP["to"], pick(f.DHCP["enabled"] == "1", "on", "off"), mask(nz(f.DHCP["dns"], "none")))
 		}
 		if f.DSL != nil {
 			p("- DSL (margins and attenuation in 0.1 dB): %s", mask(js(f.DSL)))
@@ -291,8 +291,11 @@ func (a *App) report() string {
 		for _, w := range f.WLAN {
 			p("- Wi-Fi %d: on=%v \"%s\" band %s ch %s type %s %s, %d clients", w.Service, w.Enabled, cell(w.SSID), w.Band, w.Channel, w.Standard, w.Encryption, w.Clients)
 		}
+		if len(f.Mesh) > 0 {
+			p("- Links in the mesh, with the last data rate in each direction. An idle device shows a very low one, which is NOT a fault:")
+		}
 		for _, m := range f.Mesh {
-			p("- Link: %s -> %s by %s, %d/%d Mbit/s %s", cell(mask(m.Device)), cell(mask(m.Via)), m.Type, m.RxMbit, m.TxMbit, m.Role)
+			p("  - %s -> %s by %s, %d/%d Mbit/s %s", cell(mask(m.Device)), cell(mask(m.Via)), m.Type, m.RxMbit, m.TxMbit, m.Role)
 		}
 		act := 0
 		for _, h := range f.Hosts {
@@ -303,6 +306,9 @@ func (a *App) report() string {
 		p("- Known devices: %d, active: %d", len(f.Hosts), act)
 		for _, x := range f.Problems {
 			p("- Could not read %s", mask(x))
+		}
+		if f.noLogins() {
+			p("- NOTE: no log-ins or log-offs in this log, so nothing here says which device dropped when. Turn it on: %s", loginLogPath)
 		}
 		l := f.Log
 		if len(l) > 150 {

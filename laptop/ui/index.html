@@ -51,7 +51,7 @@ ol{padding-left:20px;margin:0}ol li{margin-bottom:8px}
 </style>
 </head>
 <body>
-<header><div class="top"><h1>Wi-Fi Doctor</h1><div id="status" role="status">Starting…</div><button id="bTheme" style="margin-left:auto"></button></div>
+<header><div class="top"><h1>Wi-Fi Doctor <small id="ver" style="font-weight:400;color:var(--dim)"></small></h1><div id="status" role="status">Starting…</div><button id="bTheme" style="margin-left:auto"></button></div>
 <nav role="tablist" id="nav"></nav></header>
 <main>
 <div id="notes"></div>
@@ -125,7 +125,7 @@ $("#nav").innerHTML=TABS.map(([i,n])=>`<button role="tab" data-t="${i}">${n}</bu
 $("#nav").onclick=e=>{const t=e.target.dataset.t;if(t)show(t)};
 
 async function load(){
- try{const r=await fetch("/api/state?min="+$("#range").value);S=await r.json();render()}
+ try{const r=await fetch("/api/state?min="+$("#range").value);const n=await r.json();if(S&&S.version!==n.version){location.reload();return}S=n;$("#ver").textContent=S.version;render()}
  catch(e){$("#status").innerHTML=icon("critical")+"The app is not running any more. Start it again."}
 }
 async function loadFloors(){floors=await(await fetch("/api/floors")).json();const v=$("#floor").value;$("#floor").innerHTML=floors.map(f=>`<option>${esc(f.name)}</option>`).join("");if(floors.some(f=>f.name===v))$("#floor").value=v;
@@ -242,7 +242,7 @@ function devs(){const w=new Set(S.series.map(s=>s.ip)),fix=new Set(S.series.filt
 $("#devs").onclick=async e=>{const d=e.target.dataset;if(!d.ip)return;try{await post("watch",{ip:d.ip,name:d.name,remove:!!d.rm});load()}catch(x){e.target.textContent=x.message}};
 const KIND={join:"Joined",rejoin:"Renewed its login",leave:"Left",off:"Logged off by the box",fail:"Could not join",steer:"Moved by the box",uplink:"Repeater link"},BAD={fail:1,off:1,uplink:1};
 function timeline(){const P=S.polls||[],E=S.boxEvents||[],T=S.troubles||[];
- $("#tNote").innerHTML=P.length?P.map(p=>`${esc(p.name)} (${esc(p.ip)}): ${p.active?`read every minute, last at ${time(p.last,1)}`:"<b>not being read now</b>, log in again under Router and access point"}.${p.err?" "+esc(p.err):""}${p.noLogin?" <b>Its log leaves out who joins and leaves.</b> Turn that on in the FRITZ!Box under System &gt; Ereignisse, category WLAN.":""}`).join("<br>"):"Nothing here yet. Log in to the FRITZ!Box, the repeater and the Ubiquiti under Router and access point. The app then reads them every minute and shows here who joins, drops or gets refused.";
+ $("#tNote").innerHTML=P.length?P.map(p=>`${esc(p.name)} (${esc(p.ip)}): ${p.active?`read every minute, last at ${time(p.last,1)}`:"<b>not being read now</b>, log in again under Router and access point"}.${p.err?" "+esc(p.err):""}${p.noLogin?" <b>Its log leaves out who joins and leaves.</b> Turn that on in the FRITZ!Box: System &gt; Ereignisse &gt; Zusätzliche WLAN-Informationen &gt; An- und Abmeldungen protokollieren.":""}`).join("<br>"):"Nothing here yet. Log in to the FRITZ!Box, the repeater and the Ubiquiti under Router and access point. The app then reads them every minute and shows here who joins, drops or gets refused.";
  const who=t=>esc(t.name||t.mac||t.ip);
  $("#tDev").innerHTML=T.length?`<table><tr><th>Device<th>Could not join<th>Logged off by the box<th>Joined<th>Changed box or band<th>Now on<th>Weakest signal<th>Reasons</tr>`+T.map(t=>`<tr><td>${who(t)}<td>${t.fails?`<b>${t.fails}</b>`:0}<td>${t.off?`<b>${t.off}</b>`:0}<td>${t.joins}<td>${t.moves}<td>${esc(t.now||"-")}<td>${esc(t.worst||"-")}<td>${esc(Object.entries(t.why).sort((a,b)=>b[1]-a[1]).slice(0,3).map(w=>`${w[0]} (${w[1]})`).join("; "))}</tr>`).join("")+"</table>":"";
  const s=$("#tWho"),o='<option value="">All devices</option>'+T.map(t=>`<option value="${esc(t.mac||t.ip)}">${who(t)}</option>`).join("");if(s.dataset.h!==o&&document.activeElement!==s){const v=s.value;s.dataset.h=o;s.innerHTML=o;s.value=v;if(s.selectedIndex<0)s.value=""}

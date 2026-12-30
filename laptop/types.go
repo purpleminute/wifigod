@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-const appVersion = "1.3"
+const appVersion = "1.3.1"
 
 // Missing / lost markers used in the ping series.
 const (
@@ -32,6 +32,7 @@ type AP struct {
 	Connected bool     `json:"connected"`
 	Vendor    string   `json:"vendor"`
 	Own       bool     `json:"own"`
+	Override  []string `json:"override,omitempty"` // login types in the RSN Override elements
 }
 
 // Link is this laptop's current Wi-Fi connection.

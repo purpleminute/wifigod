@@ -661,12 +661,7 @@ func (a *App) storeFritz(n *FritzInfo) {
 	a.seenOn(boxName(n.Model, n.IP == a.net.Gateway), "%", n.Clients, n.Fetched)
 	if p := a.d.Polls[n.IP]; p != nil {
 		p.Name = boxName(n.Model, n.IP == a.net.Gateway)
-		p.NoLogin = len(n.Clients) > 0
-		for _, e := range parseFritzLog(n.Log, "") {
-			if e.Kind == "join" || e.Kind == "leave" || e.Kind == "rejoin" || e.Kind == "off" {
-				p.NoLogin = false
-			}
-		}
+		p.NoLogin = n.noLogins()
 	}
 }
 
@@ -791,7 +786,7 @@ func (a *App) reportBoxes(p func(string, ...any)) {
 	for _, x := range sortedPolls(d.Polls) {
 		p("- %s at %s: read %d times from %s to %s, %d readings failed%s", cell(x.Name), x.IP, x.OK, ts(x.Since), ts(x.Last), x.Failed, pick(x.Err != "", ". Last error: "+mask(x.Err), ""))
 		if x.NoLogin {
-			p("- NOTE: %s does not write log-ins and log-offs into its log, only failures. This has to be turned on in System > Ereignisse > WLAN.", cell(x.Name))
+			p("- NOTE: the log of %s holds no log-ins or log-offs, although devices are connected. Logging them is off by default. Turn it on: %s.", cell(x.Name), loginLogPath)
 		}
 	}
 	tr := a.troubles(ev)
@@ -947,9 +942,9 @@ func (a *App) boxFindings(add func(level, title, ev, fix string)) {
 	if len(hop) > 0 {
 		add("warning", "Devices keep changing between boxes or bands", few(hop), "Turn off band steering and AP steering for a test, and lower the transmit power where two boxes overlap.")
 	}
-	for _, x := range sortedPolls(a.d.Polls) {
-		if x.NoLogin {
-			add("info", x.Name+" does not log who joins and leaves", "Its event log only holds failures, although devices are connected.", "Turn it on in the FRITZ!Box under System > Ereignisse, category WLAN. Without it, short drops of other devices stay invisible.")
+	for _, f := range a.d.Fritz {
+		if f.noLogins() {
+			add("info", boxName(f.Model, f.IP == a.net.Gateway)+" does not log who joins and leaves", "Its event log holds no log-ins or log-offs, although devices are connected. This is off by default.", "Turn it on: "+loginLogPath+". Without it, short drops of other devices stay invisible.")
 		}
 	}
 }

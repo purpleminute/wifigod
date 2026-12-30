@@ -261,7 +261,7 @@ func (a *App) diagnose() []Finding {
 					"WPA2 works on all of them, so most devices cope. Some hang when they move from a WPA3 box to a WPA2 box. Set the same mode on every box to rule that out.")
 			default:
 				add(level, "The two bands of one box differ in security for \""+s+"\"", strings.Join(ev, ". ")+".",
-					"Usually harmless, because WPA2 works on both. Worth a try only if single devices hang when they change band.")
+					"Usually harmless, because WPA2 works on both. FRITZ!OS does this on purpose if the option for older devices is on under WLAN > Sicherheit. Worth a try only if single devices hang when they change band.")
 			}
 		} else if len(pmf) > 1 {
 			lv := "info"
@@ -426,10 +426,16 @@ func (a *App) diagnose() []Finding {
 				}
 			}
 		}
-		if n, l := countLog(f.Log, logDSL); n > 0 {
-			add(pick(busyDay(f.Log, logDSL), "critical", "warning"), who+": the log shows internet drops", fmt.Sprintf("%s. Latest: %s", plural2(n), l), "Compare the times with when people noticed the drops. If they match, it is the line and not the Wi-Fi.")
+		if level, ev := rateOutages(lineOutages(f.Log), f.Fetched); level != "" {
+			add(level, who+": the log shows internet drops", ev, "Compare the times with when people noticed the drops. If they match, it is the line and not the Wi-Fi.")
 		}
-		if n, l := countLog(f.Log, logRadar); n > 0 {
+		var radar []string
+		for _, l := range f.Log {
+			if !logRadarCheck.MatchString(l) {
+				radar = append(radar, l)
+			}
+		}
+		if n, l := countLog(radar, logRadar); n > 0 {
 			add("critical", who+": the log shows radar channel changes", fmt.Sprintf("%s. Latest: %s", plural2(n), l), "Set 5 GHz to channel 36 in Wi-Fi > Wireless Channel (WLAN > Funkkanal), otherwise the network keeps vanishing for minutes.")
 		}
 		known := false // the rules on single devices say it better
@@ -443,12 +449,14 @@ func (a *App) diagnose() []Finding {
 			add("info", who+" restarted", fmt.Sprintf("%s. Latest: %s", plural2(n), l), "If nobody restarted it, suspect the power supply.")
 		}
 		for _, m := range f.Mesh {
-			if m.Type == "WLAN" && m.Role == "slave" && m.RxMbit > 0 && m.RxMbit < 200 {
-				add("warning", "The repeater has a slow link to the router", fmt.Sprintf("%s reaches %s with only %d Mbit/s. Everything behind it shares that.", m.Device, m.Via, m.RxMbit), "Connect it by LAN cable (LAN bridge mode), or move it halfway to the router.")
+			// An idle link reports its last, low rate, so the better direction decides.
+			if best := max(m.RxMbit, m.TxMbit); m.Type == "WLAN" && m.Role == "slave" && best > 0 && best < 200 {
+				add("warning", "The repeater has a slow link to the router", fmt.Sprintf("%s reaches %s with only %d Mbit/s. Everything behind it shares that.", m.Device, m.Via, best), "Connect it by LAN cable (LAN bridge mode), or move it halfway to the router.")
 			}
 		}
 	}
 
+	a.overrideFinding(add)
 	a.boxFindings(add)
 
 	// --- Ubiquiti
@@ -530,19 +538,6 @@ func plural2(n int) string {
 		return "1 log entry"
 	}
 	return fmt.Sprintf("%d log entries", n)
-}
-
-// busyDay reports three or more matches on one day. One a day can be the provider's nightly reconnect.
-func busyDay(l []string, re *regexp.Regexp) bool {
-	n := map[string]int{}
-	for _, s := range l {
-		if len(s) >= 8 && re.MatchString(s) {
-			if n[s[:8]]++; n[s[:8]] >= 3 {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 func loginModes(sec string) []string {
@@ -655,6 +650,8 @@ var certainties = []struct{ title, sure, other string }{
 	{"stop answering", "measured", "phones that went to sleep or left the house"},
 	{"changing between boxes", "measured", "someone walking around the house"},
 	{"does not log who", "measured", ""},
+	{"RSN Override", "hint", "nothing at all: many networks run fine with it"},
+	{"slow link to the router", "hint", "an idle link that shows its last, low rate"},
 	{"answers slowly", "likely", "Wi-Fi power saving of the laptop"},
 }
 

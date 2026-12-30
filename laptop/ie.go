@@ -52,6 +52,12 @@ func parseIEs(ap *AP, b []byte, privacy bool) {
 			if n >= 4 && d[0] == 0 && d[1] == 0x50 && d[2] == 0xf2 && d[3] == 1 {
 				wpa1 = true
 			}
+			// RSN Override: the security that only newer devices are meant to read
+			if n >= 4 && d[0] == 0x50 && d[1] == 0x6f && d[2] == 0x9a && (d[3] == 0x29 || d[3] == 0x2a) {
+				var o AP
+				parseRSN(&o, d[4:])
+				ap.Override = append(ap.Override, nz(strings.Join(o.AKMs, "/"), "?")+", PMF "+nz(o.PMF, "?"))
+			}
 		case 255:
 			if n >= 1 {
 				switch d[0] {

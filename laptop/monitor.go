@@ -703,9 +703,12 @@ func (a *App) scanLocked(trigger bool, age time.Duration) ([]AP, error) {
 	for i := range aps {
 		aps[i].Own = a.isOwn(aps[i].SSID)
 		if aps[i].Own {
-			if o, ok := a.d.Seen[aps[i].BSSID]; !ok || aps[i].Signal > o.Signal {
-				a.d.Seen[aps[i].BSSID] = aps[i]
+			// Settings such as channel and security as they are now, the signal as the best so far.
+			x := aps[i]
+			if o, ok := a.d.Seen[x.BSSID]; ok {
+				x.Signal = max(x.Signal, o.Signal)
 			}
+			a.d.Seen[x.BSSID] = x
 		}
 	}
 	a.trackRadios(aps)
