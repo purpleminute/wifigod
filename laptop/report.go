@@ -276,6 +276,7 @@ func (a *App) report() string {
 		p("\n## Internet connection according to the FRITZ!Box")
 		p("- %s, up for %s, last error %s, link %s (%s), %d/%d kbit/s, address: %s", w.Status, dur(w.UptimeSec*1000), nz(w.LastError, "none"), w.Link, w.Access, w.DownKbit, w.UpKbit, w.AddrKind)
 	}
+	a.reportBoxes(p)
 	a.reportFritzStatus(p)
 	for _, f := range d.Fritz {
 		p("\n## %s at %s", cell(f.Model), f.IP)
@@ -321,6 +322,16 @@ func (a *App) report() string {
 		}
 		for _, c := range u.Clients {
 			p("- Client %s %s on %s: %d dBm, score %s", cell(mask(c.Name)), maskMAC(c.MAC), c.Band, c.Signal, opt(c.Score))
+		}
+		if u.LogNote != "" {
+			p("- NOTE: %s", u.LogNote)
+		}
+		if l := u.Log[:min(len(u.Log), 120)]; len(l) > 0 {
+			p("\nIts log about devices, newest first (%d of %d lines). Its clock needs %+d s, which the timeline above already contains:\n```", len(l), len(u.Log), u.ClockOff)
+			for _, x := range l {
+				p("%s", strings.ReplaceAll(mask(x), "```", "'''"))
+			}
+			p("```")
 		}
 	}
 	if len(d.Speed) > 0 {
@@ -469,6 +480,13 @@ func (a *App) reportCoverage(p func(string, ...any)) {
 	}
 	if d.UniFi != nil {
 		yes("status of the Ubiquiti")
+	}
+	if len(d.Polls) > 0 {
+		for _, x := range sortedPolls(d.Polls) {
+			yes("regular reading of %s, %d times from %s to %s", cell(x.Name), x.OK, ts(x.Since), ts(x.Last))
+		}
+	} else {
+		no("regular reading of the boxes, so only this laptop's own drops are known in detail")
 	}
 	if d.DHCP != nil && d.DHCP.OK {
 		yes("search for a second DHCP server")

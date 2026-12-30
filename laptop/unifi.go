@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"strings"
 	"time"
 
@@ -28,16 +29,24 @@ type UniClient struct {
 	Score  int    `json:"score"` // UniFi "satisfaction", -1 unknown
 }
 type UniFiInfo struct {
-	Fetched   int64       `json:"fetched"`
-	IP        string      `json:"ip"`
-	Model     string      `json:"model"`
-	Version   string      `json:"version"`
-	UptimeSec int64       `json:"uptimeSec"`
-	LANSpeed  int         `json:"lanSpeed"`
-	Radios    []UniRadio  `json:"radios"`
-	Clients   []UniClient `json:"clients"`
-	RetryPct  float64     `json:"retryPct"` // -1 unknown
+	Fetched   int64             `json:"fetched"`
+	IP        string            `json:"ip"`
+	Model     string            `json:"model"`
+	Version   string            `json:"version"`
+	UptimeSec int64             `json:"uptimeSec"`
+	LANSpeed  int               `json:"lanSpeed"`
+	Radios    []UniRadio        `json:"radios"`
+	Clients   []UniClient       `json:"clients"`
+	RetryPct  float64           `json:"retryPct"` // -1 unknown
+	Log       []string          `json:"log"`      // newest first
+	LogNote   string            `json:"logNote,omitempty"`
+	ClockOff  int64             `json:"clockOff"`       // seconds to add to the times in its log
+	Vaps      map[string]string `json:"vaps,omitempty"` // interface to band
 }
+
+var errUniAuth = errors.New("the access point rejected the login. It wants the device (SSH) login, which is not the same as the Ubiquiti account")
+
+const uniLogCmd = `date '+%Y-%m-%d %H:%M:%S'; { cat /var/log/messages.0 /var/log/messages; logread; } 2>/dev/null | grep -iE 'stahtd|hostapd|PSK-MISMATCH|radar|dfs' | tail -n 500`
 
 // fetchUniFi logs in to the access point and reads its status dump. It changes nothing.
 func fetchUniFi(ip, user, pass string) (*UniFiInfo, error) {
@@ -54,7 +63,7 @@ func fetchUniFi(ip, user, pass string) (*UniFiInfo, error) {
 	c, err := ssh.Dial("tcp", net.JoinHostPort(ip, "22"), cfg)
 	if err != nil {
 		if strings.Contains(err.Error(), "unable to authenticate") {
-			return nil, errors.New("the access point rejected the login. It wants the device (SSH) login, which is not the same as the Ubiquiti account")
+			return nil, errUniAuth
 		}
 		return nil, fmt.Errorf("could not reach the access point by SSH: %w", err)
 	}
@@ -70,7 +79,36 @@ func fetchUniFi(ip, user, pass string) (*UniFiInfo, error) {
 	if err != nil {
 		return nil, fmt.Errorf("the access point did not return its status: %w", err)
 	}
-	return parseMCA(b, ip)
+	u, err := parseMCA(b, ip)
+	if err != nil {
+		return nil, err
+	}
+	u.LogNote = "its log could not be read"
+	if s, err := c.NewSession(); err == nil {
+		b, _ := s.Output(uniLogCmd) // an empty log makes grep "fail", which is fine
+		s.Close()
+		u.readLog(string(b), time.Now())
+	}
+	return u, nil
+}
+
+func (u *UniFiInfo) readLog(s string, now time.Time) {
+	clock, rest, _ := strings.Cut(s, "\n")
+	t, err := time.Parse("2006-01-02 15:04:05", strings.TrimSpace(clock))
+	if err != nil {
+		return
+	}
+	u.ClockOff = int64(now.Sub(t).Round(time.Second).Seconds())
+	u.LogNote = ""
+	for _, l := range strings.Split(rest, "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			u.Log = append(u.Log, l[:min(len(l), 1000)])
+		}
+	}
+	slices.Reverse(u.Log)
+	if len(u.Log) == 0 {
+		u.LogNote = "its log has no lines about devices"
+	}
 }
 
 type obj = map[string]any
@@ -133,9 +171,13 @@ func parseMCA(b []byte, ip string) (*UniFiInfo, error) {
 		}
 	}
 	chans := map[string]int{}
+	u.Vaps = map[string]string{}
 	var tx, retry float64
 	for _, v := range list(o, "vap_table") {
 		band := uniBand(str(v, "radio"))
+		if n := str(v, "name"); n != "" {
+			u.Vaps[n] = band
+		}
 		if c := int(num(v, "channel")); c > 0 {
 			chans[band] = c
 		}

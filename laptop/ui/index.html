@@ -31,7 +31,7 @@ button.main{background:var(--btn);border-color:var(--btn);color:#fff;font-weight
 button:disabled{opacity:.55;cursor:default}
 button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,canvas:focus-visible{outline:2px solid var(--s1);outline-offset:2px}
 input,select,textarea{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;width:100%}
-label{display:block;font-weight:600;margin-bottom:10px}label>*{margin-top:4px;font-weight:400}
+label.ck{font-weight:400}label.ck input{width:auto;margin:0 6px 0 0}label{display:block;font-weight:600;margin-bottom:10px}label>*{margin-top:4px;font-weight:400}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.row>select{width:auto}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}.grid .card{margin:0}
 .scroll{overflow-x:auto}
@@ -92,11 +92,14 @@ ol{padding-left:20px;margin:0}ol li{margin-bottom:8px}
 
 <section id="dev"><div class="card"><div class="row" style="justify-content:space-between"><h2>Devices in the network</h2><button id="bSweep">Search again</button></div><p class="p">The router, access point and repeater are watched automatically. Watch up to five more, for example the switch or a problem device.</p><div class="scroll" id="devs"></div></div></section>
 
+<section id="time"><div class="card"><h2>What the boxes say about every device</h2><p class="p" id="tNote"></p><div class="scroll" id="tDev"></div></div>
+ <div class="card"><div class="row" style="justify-content:space-between"><h2>Timeline</h2><span class="row"><select id="tWho" aria-label="Device"><option value="">All devices</option></select><select id="tKind" aria-label="Events"><option value="bad">Only failures and drops</option><option value="">All events</option></select></span></div><div class="scroll" id="tEv"></div></div></section>
+
 <section id="boxes"><div class="grid">
- <div class="card"><h2>FRITZ!Box and FRITZ!Repeater</h2><p class="p">Reads the event log, DSL values, Wi-Fi settings and device list. It only reads and changes nothing. The password is used once and not saved.</p>
-  <form id="fF"><label>Address<input name="ip" required></label><label>User name (leave empty if the box only asks for a password)<input name="user" autocomplete="off"></label><label>Password<input name="pass" type="password" autocomplete="off" required></label><button class="main">Read out</button><div class="msg" role="status"></div></form></div>
+ <div class="card"><h2>FRITZ!Box and FRITZ!Repeater</h2><p class="p">Reads the event log, DSL values, Wi-Fi settings and device list. It only reads and changes nothing. Log in to every FRITZ! device once, repeaters too, each with its own address. The password stays in memory until you close the app and is never saved.</p>
+  <form id="fF"><label>Address<input name="ip" required></label><label>User name (leave empty if the box only asks for a password)<input name="user" autocomplete="off"></label><label>Password<input name="pass" type="password" autocomplete="off" required></label><label class="ck"><input type="checkbox" name="keep" checked> Read again every minute while the app runs</label><button class="main">Read out</button><div class="msg" role="status"></div></form></div>
  <div class="card"><h2>Ubiquiti access point</h2><p class="p">Reads channel load and the signal of every connected device. This needs the device (SSH) login, not the Ubiquiti account. In the UniFi app, look for it in the settings of the access point or under device authentication. If you cannot find it, skip this step.</p>
-  <form id="fU"><label>Address<input name="ip" required></label><label>User name<input name="user" autocomplete="off" required></label><label>Password<input name="pass" type="password" autocomplete="off" required></label><button class="main">Read out</button><div class="msg" role="status"></div></form></div>
+  <form id="fU"><label>Address<input name="ip" required></label><label>User name<input name="user" autocomplete="off" required></label><label>Password<input name="pass" type="password" autocomplete="off" required></label><label class="ck"><input type="checkbox" name="keep" checked> Read again every minute while the app runs</label><button class="main">Read out</button><div class="msg" role="status"></div></form></div>
  </div><div id="boxOut" style="margin-top:16px"></div></section>
 
 <section id="report"><div class="card"><h2>1. Describe the problem</h2><p class="p">Short answers are enough. They help a lot with the analysis.</p><div id="qs"></div></div>
@@ -107,7 +110,7 @@ ol{padding-left:20px;margin:0}ol li{margin-bottom:8px}
 <script>
 "use strict";
 const $=s=>document.querySelector(s),esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const TABS=[["live","Live"],["find","Findings"],["map","Signal map"],["air","Networks nearby"],["dev","Devices"],["boxes","Router and access point"],["report","Report for Claude"]];
+const TABS=[["live","Live"],["find","Findings"],["map","Signal map"],["air","Networks nearby"],["dev","Devices"],["time","Who dropped when"],["boxes","Router and access point"],["report","Report for Claude"]];
 let S=null,floors=[],pos=null,imgs={},busy=false;
 const time=(t,s)=>new Date(t).toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit",...(s?{second:"2-digit"}:{})});
 const day=t=>new Date(t).toLocaleDateString("de-DE",{day:"2-digit",month:"2-digit"});
@@ -142,7 +145,7 @@ function render(){
  if(on==="live")live();
  if(on==="find")$("#findings").innerHTML=S.findings.length?S.findings.map(f=>`<div class="find">${icon(f.level)}<div><h3>${esc(f.title)}</h3><p>${esc(f.evidence)}</p><p><b>What to do:</b> ${esc(f.fix)}</p><p class="p" style="margin:2px 0">${esc({measured:"Measured",likely:"Likely",hint:"Only a hint"}[f.sure])}.${f.else?" Could also be: "+esc(f.else)+".":""}</p></div></div>`).join(""):"<p>Nothing measured yet.</p>";
  if(on==="map")mapTab();
- if(on==="air")air();if(on==="dev")devs();if(on==="boxes")boxes();if(on==="report")qs();
+ if(on==="air")air();if(on==="dev")devs();if(on==="time")timeline();if(on==="boxes")boxes();if(on==="report")qs();
 }
 function live(){
  const L=S.link,drops=S.events.filter(e=>["wifi","router","internet"].includes(e.kind)).length;
@@ -237,6 +240,15 @@ function devs(){const w=new Set(S.series.map(s=>s.ip)),fix=new Set(S.series.filt
  const dh=S.dhcp?(S.dhcp.ok?`<p><b>Hands out addresses (DHCP):</b> ${esc(S.dhcp.servers.join(", "))}${S.dhcp.servers.length>1?" (there must be only one)":""}</p>`:`<p><b>Test for a second DHCP server:</b> ${esc(S.dhcp.note)}</p>`):"";
  $("#devs").innerHTML=dh+(S.devices.length?`<table><tr><th>Address<th>Name<th>Brand and model<th>Connected by<th>Hardware address<th>Last seen<th></tr>`+S.devices.map(d=>`<tr><td>${d.ip}<td>${esc(d.name)}<td>${esc(d.model||d.vendor)} ${esc(d.version)}<td>${esc(d.radio||d.via)}<td>${esc(d.mac)}<td>${time(d.last)}<td>${fix.has(d.ip)?"Watched":`<button data-ip="${d.ip}" data-name="${esc(d.name||d.ip)}" data-rm="${w.has(d.ip)?1:""}">${w.has(d.ip)?"Stop watching":"Watch"}</button>`}</tr>`).join("")+"</table>":"<p>Searching…</p>")}
 $("#devs").onclick=async e=>{const d=e.target.dataset;if(!d.ip)return;try{await post("watch",{ip:d.ip,name:d.name,remove:!!d.rm});load()}catch(x){e.target.textContent=x.message}};
+const KIND={join:"Joined",rejoin:"Renewed its login",leave:"Left",off:"Logged off by the box",fail:"Could not join",steer:"Moved by the box",uplink:"Repeater link"},BAD={fail:1,off:1,uplink:1};
+function timeline(){const P=S.polls||[],E=S.boxEvents||[],T=S.troubles||[];
+ $("#tNote").innerHTML=P.length?P.map(p=>`${esc(p.name)} (${esc(p.ip)}): ${p.active?`read every minute, last at ${time(p.last,1)}`:"<b>not being read now</b>, log in again under Router and access point"}.${p.err?" "+esc(p.err):""}${p.noLogin?" <b>Its log leaves out who joins and leaves.</b> Turn that on in the FRITZ!Box under System &gt; Ereignisse, category WLAN.":""}`).join("<br>"):"Nothing here yet. Log in to the FRITZ!Box, the repeater and the Ubiquiti under Router and access point. The app then reads them every minute and shows here who joins, drops or gets refused.";
+ const who=t=>esc(t.name||t.mac||t.ip);
+ $("#tDev").innerHTML=T.length?`<table><tr><th>Device<th>Could not join<th>Logged off by the box<th>Joined<th>Changed box or band<th>Now on<th>Weakest signal<th>Reasons</tr>`+T.map(t=>`<tr><td>${who(t)}<td>${t.fails?`<b>${t.fails}</b>`:0}<td>${t.off?`<b>${t.off}</b>`:0}<td>${t.joins}<td>${t.moves}<td>${esc(t.now||"-")}<td>${esc(t.worst||"-")}<td>${esc(Object.entries(t.why).sort((a,b)=>b[1]-a[1]).slice(0,3).map(w=>`${w[0]} (${w[1]})`).join("; "))}</tr>`).join("")+"</table>":"";
+ const s=$("#tWho"),o='<option value="">All devices</option>'+T.map(t=>`<option value="${esc(t.mac||t.ip)}">${who(t)}</option>`).join("");if(s.dataset.h!==o&&document.activeElement!==s){const v=s.value;s.dataset.h=o;s.innerHTML=o;s.value=v;if(s.selectedIndex<0)s.value=""}
+ const l=E.filter(e=>(!s.value||(e.mac||e.ip)===s.value)&&(!$("#tKind").value||BAD[e.kind])).reverse().slice(0,200);
+ $("#tEv").innerHTML=(S.mass||[]).map(m=>`<p><b>${m.n} devices lost ${esc(m.box)} at the same moment</b>, ${time(m.t,1)}</p>`).join("")+(l.length?`<table><tr><th>Time<th>Device<th>What happened<th>Box<th>Band<th>Reason</tr>`+l.map(e=>`<tr><td>${new Date(e.t).toLocaleDateString("de-DE",{day:"2-digit",month:"2-digit"})} ${time(e.t,1)}<td>${e.kind==="uplink"?"":esc(e.name||e.mac||e.ip)}<td>${KIND[e.kind]||esc(e.kind)}${e.n>1?`, ${e.n} times`:""}<td>${esc(e.box)}<td>${esc(e.band)}<td>${esc(e.why)}</tr>`).join("")+"</table>":P.length?"<p>No such events so far.</p>":"")}
+$("#tWho").onchange=$("#tKind").onchange=()=>timeline();
 let filled=false;
 function boxes(){
  if(!filled&&S.net.gateway){$("#fF").ip.value=S.net.gateway;const u=S.devices.find(d=>d.vendor==="Ubiquiti");if(u){$("#fU").ip.value=u.ip;filled=true}}
@@ -245,7 +257,7 @@ function boxes(){
  for(const f of S.fritz)h+=`<div class="card"><h2>${esc(f.model)} (${esc(f.ip)})</h2><p class="p">FRITZ!OS ${esc(f.firmware)}, read at ${time(f.fetched)}. ${f.logTotal} log lines, newest below.${f.problems?.length?" Not readable: "+esc(f.problems.join("; ")):""}</p><pre>${esc((f.log||[]).join("\n"))}</pre></div>`;
  const u=S.unifi;if(u)h+=`<div class="card"><h2>Ubiquiti ${esc(u.model)} (${esc(u.ip)})</h2><p class="p">Firmware ${esc(u.version)}, running for ${dur(u.uptimeSec*1000)}, LAN ${u.lanSpeed<0?"unknown":u.lanSpeed+" Mbit/s"}.</p><div class="scroll"><table><tr><th>Band<th>Channel<th>Width<th>Channel busy</tr>${(u.radios||[]).map(r=>`<tr><td>${esc(r.band)}<td>${r.channel}<td>${r.width<0?"?":r.width}<td>${r.util<0?"?":r.util+" %"}</tr>`).join("")}</table><br><table><tr><th>Device<th>Band<th>Signal</tr>${(u.clients||[]).map(c=>`<tr><td>${esc(c.name||c.mac)}<td>${esc(c.band)}<td>${c.signal} dBm</tr>`).join("")}</table></div></div>`;
  if($("#boxOut").dataset.h!==h){$("#boxOut").dataset.h=h;$("#boxOut").innerHTML=h}}
-for(const [id,p] of [["#fF","fritz"],["#fU","unifi"]])$(id).onsubmit=e=>{e.preventDefault();const f=e.target;run(f.querySelector("button"),f.querySelector(".msg"),"Reading, this can take a minute…",async()=>{const r=await post(p,{ip:f.ip.value.trim(),user:f.user.value,pass:f.pass.value});f.pass.value="";return `Read ${r.model||"device"}. The details are below and in the report.`})};
+for(const [id,p] of [["#fF","fritz"],["#fU","unifi"]])$(id).onsubmit=e=>{e.preventDefault();const f=e.target;run(f.querySelector("button"),f.querySelector(".msg"),"Reading, this can take a minute…",async()=>{const r=await post(p,{ip:f.ip.value.trim(),user:f.user.value,pass:f.pass.value,keep:f.keep.checked});f.pass.value="";return `Read ${r.model||"device"}. The details are below and under "Who dropped when".`})};
 function qs(){if($("#qs").childElementCount)return;$("#qs").innerHTML=S.questions.map(q=>`<label>${esc(q[1])}<textarea rows="2" data-q="${q[0]}">${esc(S.settings.answers[q[0]]||"")}</textarea></label>`).join("")}
 let qt;const saveQ=()=>{clearTimeout(qt);if(!$("#qs").childElementCount)return Promise.resolve();const a={};document.querySelectorAll("[data-q]").forEach(t=>a[t.dataset.q]=t.value);return post("settings",{answers:a})};
 $("#qs").oninput=()=>{clearTimeout(qt);qt=setTimeout(saveQ,700)};

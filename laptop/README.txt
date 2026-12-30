@@ -23,14 +23,17 @@ TRY IT WITHOUT A NETWORK
 AT THE HOUSE
   1. Laptop on the Wi-Fi, no cable. Start the app and leave it running.
   2. "Networks nearby": tick every network name that is yours.
-  3. "Router and access point": read out the FRITZ!Box, then the repeater with its own
-     address, then the Ubiquiti if you have its device login. In the FRITZ!Box,
-     Heimnetz > Netzwerk > Netzwerkeinstellungen > "Zugriff für Anwendungen zulassen"
-     must be on.
+  3. "Router and access point": log in to the FRITZ!Box, then to the repeater with its own
+     address, then to the Ubiquiti if you have its device login. Leave "Read again every
+     minute" ticked. In the FRITZ!Box, two things must be on:
+       Heimnetz > Netzwerk > Netzwerkeinstellungen > "Zugriff für Anwendungen zulassen"
+       System > Ereignisse, category WLAN: logging of log-ins and log-offs
+     "Who dropped when" then shows every device of the house: joins, drops and refusals with
+     the reason the box gives. After a restart of the app you have to log in again.
   4. "Signal map": measure two metres from each box first, then every room.
   5. Plug the laptop into the LAN sockets and measure there too.
   6. Leave it running for some hours on Wi-Fi, then an hour on a LAN cable at the FRITZ!Box.
   7. "Report for Claude": fill in the questions, copy the report, paste it into the chat.
 
-The app only reads. It changes no settings. Passwords are never saved. Measurements stay
+The app only reads. It changes no settings. Passwords stay in memory and are never saved. Measurements stay
 on the laptop in the folder WiFiDoctor in your home folder.

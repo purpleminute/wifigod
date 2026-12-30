@@ -147,6 +147,8 @@ type Data struct {
 	Scans     int                `json:"scans"`
 	SeenN     map[string]int     `json:"seenN"`  // in how many scans each own radio was heard
 	Missed    map[string]int     `json:"missed"` // scans in a row without it, while the same box's other band was strong
+	Polls     map[string]*Poll   `json:"polls"`
+	Stays     []Stay             `json:"stays"`
 	Survey    []SurveyPoint      `json:"survey"`
 	Floors    []Floor            `json:"floors"`
 	Speed     []SpeedResult      `json:"speed"`
@@ -180,6 +182,9 @@ type App struct {
 	busy      atomic.Bool  // a speed test is running
 	scanning  atomic.Int64 // end of the latest scan in ms, MaxInt64 while one runs
 	lastRoam  int64
+	logins    map[string]*boxLogin // boxes being read again and again
+	ev        []BoxEvent
+	evKey     string // what ev was made from
 }
 
 func newData() Data {
@@ -205,6 +210,9 @@ func newApp(p Platform, dir string) *App {
 					if d.Events[i].End == 0 {
 						d.Events[i].End = lastOr(d.Ticks, now)
 					}
+				}
+				for _, p := range d.Polls { // the passwords were never saved
+					p.Active = false
 				}
 				a.d = d
 				a.addEvent(Event{Start: now, End: now, Kind: "start", Text: "Wi-Fi Doctor was started again. Nothing was measured since the last entry before this"})

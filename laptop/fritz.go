@@ -313,8 +313,7 @@ func (f *FritzClient) getPath(ctx context.Context, p string) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(r.Body, 8<<20))
 }
 
-func fetchFritz(ctx context.Context, ip, user, pass string) (*FritzInfo, error) {
-	f := newFritz(ip, user, pass)
+func fetchFritz(ctx context.Context, f *FritzClient, ip string) (*FritzInfo, error) {
 	if err := f.load(ctx, "/tr64desc.xml"); err != nil {
 		return nil, fmt.Errorf("no answer from the FRITZ! interface at %s. In the FRITZ!Box, turn on Home Network > Network > Network Settings > \"Allow access for apps\" (Heimnetz > Netzwerk > Netzwerkeinstellungen > Zugriff für Anwendungen zulassen)", ip)
 	}
@@ -352,6 +351,11 @@ func fetchFritz(ctx context.Context, ip, user, pass string) (*FritzInfo, error) 
 	if m, err := f.call(ctx, "LANHostConfigManagement:1", "GetInfo"); err == nil {
 		info.DHCP = map[string]string{"enabled": m["NewDHCPServerEnable"], "from": m["NewMinAddress"], "to": m["NewMaxAddress"], "dns": m["NewDNSServers"]}
 	}
+	f.readHosts(ctx, info, miss)
+	return info, nil
+}
+
+func (f *FritzClient) readHosts(ctx context.Context, info *FritzInfo, miss func(string, error)) {
 	if m, err := f.call(ctx, "Hosts:1", "X_AVM-DE_GetHostListPath"); err == nil {
 		if b, err := f.getPath(ctx, m["NewX_AVM-DE_HostListPath"]); err == nil {
 			info.Hosts = parseHosts(b)
@@ -366,7 +370,6 @@ func fetchFritz(ctx context.Context, ip, user, pass string) (*FritzInfo, error) 
 	} else {
 		miss("mesh overview", err)
 	}
-	return info, nil
 }
 
 // readWLAN reads every radio and the devices on it.
@@ -382,6 +385,28 @@ func (f *FritzClient) readWLAN(ctx context.Context, info *FritzInfo, miss func(s
 		}
 		w := FritzWLAN{Service: i, Enabled: m["NewEnable"] == "1", SSID: m["NewSSID"], Channel: m["NewChannel"],
 			Standard: m["NewStandard"], Encryption: m["NewBeaconType"], Band: m["NewX_AVM-DE_FrequencyBand"]}
+		listed := false
+		if p, err := f.call(ctx, s, "X_AVM-DE_GetWLANDeviceListPath"); err == nil { // all devices in one go, newer FRITZ!OS only
+			if b, err := f.getPath(ctx, p["NewX_AVM-DE_WLANDeviceListPath"]); err == nil {
+				var l []WifiClient
+				if l, listed = parseWLANList(b, w.Band, w.Channel); listed {
+					for _, c := range l {
+						dup := false
+						for _, o := range info.Clients { // in case a version lists every radio's devices each time
+							dup = dup || o.MAC == c.MAC && o.Band == c.Band
+						}
+						if !dup {
+							info.Clients = append(info.Clients, c)
+							w.Clients++
+						}
+					}
+				}
+			}
+		}
+		if listed {
+			info.WLAN = append(info.WLAN, w)
+			continue
+		}
 		if a, err := f.call(ctx, s, "GetTotalAssociations"); err == nil {
 			w.Clients = int(atoi64(a["NewTotalAssociations"]))
 			for k := 0; k < min(w.Clients, 64); k++ {
@@ -483,11 +508,14 @@ func parseMesh(b []byte) (out []MeshLink) {
 
 var phoneLine = regexp.MustCompile(`(?i)rufnummer|telefon|telephon|phone number|anruf|\bcall\b|\bfax\b|\bsip\b`)
 
+// A Wi-Fi line can mention a device called "Telefon".
+var wlanLine = regexp.MustCompile(`^[\d.]+ [\d:]+ (\[[^\]]+\] )?WLAN`)
+
 // cleanLog splits the event log and drops telephony lines, which contain phone numbers.
 func cleanLog(s string) (out []string) {
 	for _, l := range strings.Split(s, "\n") {
 		l = strings.TrimSpace(l)
-		if l != "" && !phoneLine.MatchString(l) {
+		if l != "" && (!phoneLine.MatchString(l) || wlanLine.MatchString(l)) {
 			out = append(out, l)
 		}
 	}

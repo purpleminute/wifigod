@@ -432,7 +432,11 @@ func (a *App) diagnose() []Finding {
 		if n, l := countLog(f.Log, logRadar); n > 0 {
 			add("critical", who+": the log shows radar channel changes", fmt.Sprintf("%s. Latest: %s", plural2(n), l), "Set 5 GHz to channel 36 in Wi-Fi > Wireless Channel (WLAN > Funkkanal), otherwise the network keeps vanishing for minutes.")
 		}
-		if n, l := countLog(f.Log, logWifi); n > 0 {
+		known := false // the rules on single devices say it better
+		for _, e := range parseFritzLog(f.Log, "") {
+			known = known || e.Kind == "fail"
+		}
+		if n, l := countLog(f.Log, logWifi); n > 0 && !known {
 			add("warning", who+": devices failed to log in to the Wi-Fi", fmt.Sprintf("%s. Latest: %s", plural2(n), l), "See which devices are named. Let them forget the network and join again, and compare password and security on all access points.")
 		}
 		if n, l := countLog(f.Log, logReset); n > 0 {
@@ -444,6 +448,8 @@ func (a *App) diagnose() []Finding {
 			}
 		}
 	}
+
+	a.boxFindings(add)
 
 	// --- Ubiquiti
 	if u := d.UniFi; u != nil {
@@ -642,6 +648,13 @@ var certainties = []struct{ title, sure, other string }{
 	{"log shows internet drops", "likely", "planned work of the provider or a restart"},
 	{"devices failed to log in", "likely", "a neighbour's device trying the wrong network"},
 	{"radar channel changes", "measured", ""},
+	{"several devices at the same moment", "measured", "a planned restart or somebody changing the settings"},
+	{"protected logins", "measured", "devices that dropped out for another reason first, such as a weak signal"},
+	{"refuses a password that works", "likely", "a security mode that the device cannot handle"},
+	{"report failed joins", "measured", "a weak signal while joining"},
+	{"stop answering", "measured", "phones that went to sleep or left the house"},
+	{"changing between boxes", "measured", "someone walking around the house"},
+	{"does not log who", "measured", ""},
 	{"answers slowly", "likely", "Wi-Fi power saving of the laptop"},
 }
 

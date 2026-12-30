@@ -91,7 +91,25 @@ func newDemo() *App {
 			Nets: []SurveyNet{{"f4:92:bf:00:00:11", "Demo-Home", "5 GHz", 100, r.s, "Ubiquiti"}, {"b4:fc:7d:00:00:20", "Demo-Home", "5 GHz", 36, -130 - r.s, "FRITZ!"}}})
 	}
 	a.scan(false)
+	demoBoxes(a, now)
 	return a
+}
+
+func demoBoxes(a *App, now time.Time) {
+	at := func(min int) string { return now.Add(-time.Duration(min) * time.Minute).Format("02.01.06 15:04:05") }
+	ph, tv, cam := "MAC 02:11:22:33:44:55.", "MAC 02:11:22:33:44:66.", "MAC 02:11:22:33:44:77."
+	a.net.Gateway = "192.168.178.1"
+	a.d.Fritz = []*FritzInfo{{Fetched: now.UnixMilli(), IP: "192.168.178.1", Model: "FRITZ!Box 7590", Firmware: "8.02", UptimeSec: 90000, Log: []string{
+		at(3) + " WLAN-Gerät angemeldet (5 GHz), 866 Mbit/s, Phone, IP 192.168.178.33, " + ph,
+		at(4) + ` WLAN-Anmeldung ist gescheitert : Die erneute Anmeldung ist aufgrund aktiver "Unterstützung für geschützte Anmeldungen von WLAN-Geräten (PMF)" gescheitert. MAC-Adresse: 02:11:22:33:44:55. [6 Meldungen seit ` + at(9) + "]",
+		at(30) + " WLAN-Gerät hat sich abgemeldet (2,4 GHz), TV, IP 192.168.178.34, " + tv,
+		at(30) + " WLAN-Gerät wird abgemeldet (2,4 GHz): WLAN-Gerät antwortet nicht, Camera, IP 192.168.178.35, " + cam,
+		at(30) + " WLAN-Gerät wurde abgemeldet (5 GHz), Phone, IP 192.168.178.33, " + ph,
+		at(80) + " [fritz.repeater] WLAN-Gerät angemeldet (2,4 GHz), 72 Mbit/s, Camera, IP 192.168.178.35, " + cam}}}
+	a.d.Polls = map[string]*Poll{"192.168.178.1": {IP: "192.168.178.1", Name: "FRITZ!Box 7590", Kind: "fritz", Since: now.Add(-2 * time.Hour).UnixMilli(), Last: now.UnixMilli(), OK: 120, Active: true}}
+	h := func(m int) int64 { return now.Add(-time.Duration(m) * time.Minute).UnixMilli() }
+	a.d.Stays = []Stay{{MAC: "02:11:22:33:44:55", Box: "FRITZ!Box 7590", Band: "5 GHz", Start: h(120), End: h(31), Unit: "%", Min: 31, Max: 70, Last: 31, Mbit: 260},
+		{MAC: "02:11:22:33:44:55", Box: "FRITZ!Box 7590", Band: "5 GHz", Start: h(3), End: h(0), Open: true, Unit: "%", Min: 58, Max: 64, Last: 62, Mbit: 866}}
 }
 
 func (demoPlat) WifiLog(time.Time) []string {

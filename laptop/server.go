@@ -81,7 +81,10 @@ func (a *App) handler(host string) http.Handler {
 		return r, nil
 	})
 	post("location", func(*http.Request) (any, error) { return nil, openLocationSettings() })
-	type login struct{ IP, User, Pass string }
+	type login struct {
+		IP, User, Pass string
+		Keep           bool // keep reading while the app runs
+	}
 	post("fritz", func(r *http.Request) (any, error) {
 		var q login
 		if err := in(r, &q); err != nil {
@@ -95,7 +98,8 @@ func (a *App) handler(host string) http.Handler {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
 		defer cancel()
-		f, err := fetchFritz(ctx, q.IP, strings.TrimSpace(q.User), q.Pass)
+		c := newFritz(q.IP, strings.TrimSpace(q.User), q.Pass)
+		f, err := fetchFritz(ctx, c, q.IP)
 		if err != nil {
 			a.mu.Lock()
 			if a.d.FritzFail == nil {
@@ -106,16 +110,11 @@ func (a *App) handler(host string) http.Handler {
 			return nil, err
 		}
 		a.mu.Lock()
-		keep := a.d.Fritz[:0:0]
-		for _, o := range a.d.Fritz {
-			if o.IP != f.IP {
-				keep = append(keep, o)
-			}
-		}
-		a.d.Fritz = append(keep, f)
-		delete(a.d.FritzFail, f.IP)
-		a.applyFritzHosts()
+		a.storeFritz(f)
 		a.mu.Unlock()
+		if q.Keep {
+			a.followFritz(c, f)
+		}
 		a.save()
 		return map[string]any{"model": f.Model, "log": len(f.Log), "problems": f.Problems}, nil
 	})
@@ -135,8 +134,11 @@ func (a *App) handler(host string) http.Handler {
 			return nil, err
 		}
 		a.mu.Lock()
-		a.d.UniFi = u
+		a.storeUniFi(u)
 		a.mu.Unlock()
+		if q.Keep {
+			a.followUniFi(q.IP, strings.TrimSpace(q.User), q.Pass, u)
+		}
 		a.save()
 		return map[string]any{"model": u.Model, "clients": len(u.Clients)}, nil
 	})
@@ -365,6 +367,15 @@ func (a *App) state(mins int) map[string]any {
 	if !a.lastTick.IsZero() {
 		last = a.lastTick.UnixMilli()
 	}
+	bev := a.boxEvents()
+	tr := a.troubles(bev)
+	mass := massDrops(bev)
+	if len(bev) > 400 {
+		bev = bev[len(bev)-400:]
+	}
+	if len(tr) > 100 {
+		tr = tr[:100]
+	}
 	set := d.Settings
 	set.Answers = map[string]string{}
 	for k, v := range d.Settings.Answers {
@@ -374,7 +385,7 @@ func (a *App) state(mins int) map[string]any {
 		"cond": a.cond, "link": a.link, "linkErr": a.linkErr, "net": a.net, "netErr": a.netErr, "pingErr": a.pingErr, "scanErr": a.scanErr,
 		"t": t, "signal": sig, "series": ser, "stats": stats, "events": append([]Event{}, ev...), "devices": devs, "aps": append([]AP{}, d.APs...), "apTime": d.APTime,
 		"wan": d.WAN, "dhcp": d.DHCP, "fritz": fr, "unifi": d.UniFi, "survey": append([]SurveyPoint{}, d.Survey...), "speed": append([]SpeedResult{}, d.Speed...),
-		"settings": set, "questions": questions, "findings": a.diagnose()}
+		"polls": sortedPolls(d.Polls), "boxEvents": bev, "troubles": tr, "mass": mass, "settings": set, "questions": questions, "findings": a.diagnose()}
 }
 
 func main() {
