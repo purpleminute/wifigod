@@ -50,9 +50,9 @@ function ingest(S,d){
 function survey(S,t0,note_){
  const a=S.samples.filter(s=>s[0]>=t0),on=a.filter(s=>s[1]),png=on.filter(s=>s[4]>-2),ok=png.filter(s=>s[4]>=0),l=on[on.length-1];
  const sc=S.scan&&S.scan.t>=t0-1000?S.scan:null;
- const p={t:Date.now(),floor:S.floor,room:S.room,note:note_,connected:on.length>0,rssi:on.length?Math.round(on.reduce((x,s)=>x+s[1],0)/on.length):0,min:on.length?Math.min(...on.map(s=>s[1])):0,
+ const p={t:Date.now(),ssid:l&&S.seen[l[2]]?S.seen[l[2]].ssid:(S.last&&S.last.ssid)||"",floor:S.floor,room:S.room,note:note_,connected:on.length>0,rssi:on.length?Math.round(on.reduce((x,s)=>x+s[1],0)/on.length):0,min:on.length?Math.min(...on.map(s=>s[1])):0,
   bssid:l?l[2]:"",freq:l?l[3]:0,loss:png.length?Math.round(100*(png.length-ok.length)/png.length):-1,ping:ok.length?ok.reduce((x,s)=>x+s[4],0)/ok.length:0,
-  nets:sc?sc.aps.filter(x=>S.own.includes(x.ssid)&&x.age<=15).sort((x,y)=>y.rssi-x.rssi).map(x=>({bssid:x.bssid,freq:x.freq,rssi:x.rssi})):null};
+  nets:sc?sc.aps.filter(x=>S.own.includes(x.ssid)&&x.age<=15).sort((x,y)=>y.rssi-x.rssi).map(x=>({ssid:x.ssid,bssid:x.bssid,freq:x.freq,rssi:x.rssi})):null};
  S.survey.push(p);return p}
 
 // crit: two radios have no login mode in common. warn: different between boxes. info: only between the bands of one box.
@@ -80,9 +80,9 @@ function findings(S){
   if(g==="warn")add(g,`The boxes do not use the same security for "${s}"`,e,"WPA2 works on all of them, but some devices hang when they move from a WPA3 box to a WPA2 box. Set the same mode everywhere to rule that out.");
   if(g==="info")add(g,`The two bands of one box differ in security for "${s}"`,e,"Usually harmless, because WPA2 works on both.");
   const st=r.filter(a=>a.security==="WPA3"||a.pmf==="required");if(st.length)add("warn",`Older devices may be unable to join "${s}"`,"WPA3 only, or PMF required, on "+st.map(a=>radio(a.bssid,a.freq)).join(", ")+".","Use WPA2, or WPA2+WPA3 with PMF optional.")}
- if(S.scan)for(const a of own){const o=overlap(a,S.scan.aps.filter(x=>x.age<=15),S.own);if(o)add("warn","Strong networks overlap your 2.4 GHz channel",`${radio(a.bssid,a.freq)} is overlapped by ${o.hit}.`,o.best?`Channel ${o.best} is much quieter in the last scan here. Set it as a fixed channel with 20 MHz.`:"No other channel of 1, 6 and 11 is clearly better here. Move devices to 5 GHz.")}
+ const told=new Set;if(S.scan)for(const a of own){const o=overlap(a,S.scan.aps.filter(x=>x.age<=15),S.own),k=a.bssid.slice(3,14)+a.freq;if(o&&!told.has(k)&&told.add(k))add("warn","Strong networks overlap your 2.4 GHz channel",`${radio(a.bssid,a.freq)} is overlapped by ${o.hit}.`,o.best?`Channel ${o.best} is much quieter in the last scan here. Set it as a fixed channel with 20 MHz.`:"No other channel of 1, 6 and 11 is clearly better here. Move devices to 5 GHz.")}
  for(const a of own)for(const b of own)if(chan(a.freq)[1]==="2.4 GHz"&&chan(b.freq)[1]==="5 GHz"&&sameBox(a.bssid,b.bssid)&&b.rssi>=-65&&a.rssi<=b.rssi-12)add("warn","2.4 GHz is suspiciously weak on one box",`${radio(a.bssid,a.freq)} reached ${a.rssi} dBm at best, its 5 GHz radio ${b.rssi} dBm.`,"Measure again 2 m from the box. If it stays weak and the transmit power is not turned down, that radio is probably failing. This is known from the FRITZ!Box 7590.");
- const stick=S.survey.filter(p=>p.connected&&p.nets).map(p=>({p,b:p.nets.find(n=>!sameBox(n.bssid,p.bssid)&&n.rssi>=p.rssi+12)})).filter(x=>x.b);
+ const stick=S.survey.filter(p=>p.connected&&p.nets).map(p=>({p,b:p.nets.find(n=>(!p.ssid||!n.ssid||n.ssid===p.ssid)&&!sameBox(n.bssid,p.bssid)&&n.rssi>=p.rssi+12)})).filter(x=>x.b);
  if(stick.length)add("warn","The phone clings to a far box",stick.map(x=>`${x.p.room}: on ${radio(x.p.bssid,x.p.freq)} ${x.p.rssi} dBm, ${radio(x.b.bssid,x.b.freq)} has ${x.b.rssi}`).join(". ")+".","Reduce transmit power so the areas overlap less.");
  const none=S.survey.filter(p=>!p.connected),weak=S.survey.filter(p=>p.connected&&p.rssi<=-72);
  if(none.length)add("crit","No connection in some rooms",none.map(p=>p.room).join(", ")+".","These rooms need a radio nearby, on a cable.");
@@ -114,7 +114,7 @@ function report(S){
   for(const j of S.joins)p(`| ${D(j.t)} | ${clean(j.room)||"?"} | ${j.result} | ${j.bssid&&j.freq>0?radio(j.bssid,j.freq):"-"} | ${j.rssi>-127&&j.rssi<0?j.rssi:"-"} | ${j.radioMs??"-"} | ${j.readyMs??"-"} | ${j.answerMs??"-"} | ${j.lastStage||"-"} |`);p("-1 means the stage was not reached within 30 s.")}
  p("\n## Room by room");
  if(!S.survey.length)p("No measurements.");else{p("| Time | Floor | Room | Connected to | dBm avg/min | Ping ms | Lost % | All our radios here | Note |\n|---|---|---|---|---|---|---|---|---|");
-  for(const s of S.survey)p(`| ${D(s.t)} | ${clean(s.floor)} | ${clean(s.room)||"?"} | ${s.connected?radio(s.bssid,s.freq):"NOT CONNECTED"} | ${s.rssi}/${s.min} | ${s.ping.toFixed(0)} | ${s.loss<0?"-":s.loss} | ${s.nets?s.nets.map(x=>`${radio(x.bssid,x.freq)}: ${x.rssi}`).join("; "):"no fresh scan"} | ${clean(s.note)} |`)}
+  for(const s of S.survey)p(`| ${D(s.t)} | ${clean(s.floor)} | ${clean(s.room)||"?"} | ${s.connected?`"${clean(s.ssid)}" ${radio(s.bssid,s.freq)}`:"NOT CONNECTED"} | ${s.rssi}/${s.min} | ${s.ping.toFixed(0)} | ${s.loss<0?"-":s.loss} | ${s.nets?s.nets.map(x=>`"${clean(x.ssid)}" ${radio(x.bssid,x.freq)}: ${x.rssi}`).join("; "):"no fresh scan"} | ${clean(s.note)} |`)}
  p("\n## Our radios (strongest reading of each)\n| Name | Radio | Address | Width | dBm | Type | Security | PMF | 802.11r | Channel busy % | Clients | Heard in scans |\n|---|---|---|---|---|---|---|---|---|---|---|---|");
  for(const a of Object.values(S.seen))p(`| ${clean(a.ssid)} | ${radio(a.bssid,a.freq)} | ${maskMac(a.bssid)} | ${a.width} | ${a.rssi} | ${a.standard||"?"} | ${a.security} | ${a.pmf||"?"} | ${a.ft} | ${a.util<0?"?":a.util} | ${a.stations<0?"?":a.stations} | ${a.n}/${S.scans} |`);
  if(S.scan){const m={};S.scan.aps.filter(a=>!S.own.includes(a.ssid)).forEach(a=>{const[c,b]=chan(a.freq);(m[b+" ch "+c]=m[b+" ch "+c]||[]).push(a.rssi)});p("\nOther networks in the last scan (channel: dBm):");for(const k of Object.keys(m).sort())p(`- ${k}: ${m[k].join(" ")}`)}

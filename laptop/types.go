@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-const appVersion = "1.3.2"
+const appVersion = "1.3.3"
 
 // Missing / lost markers used in the ping series.
 const (

@@ -186,6 +186,9 @@ type App struct {
 	logins    map[string]*boxLogin // boxes being read again and again
 	ev        []BoxEvent
 	evKey     string // what ev was made from
+	lastSSID  string
+	settle    int64 // until then the laptop is still arriving in another network
+	refresh   int   // read the addresses again on this many ticks
 }
 
 func newData() Data {
@@ -325,13 +328,33 @@ func (a *App) addEvent(e Event) int {
 	return len(a.d.Events) - 1
 }
 
+// reachable: from the guest network the boxes and devices of the main network cannot answer.
+func (a *App) reachable(t *Target) bool {
+	if t.Kind == "router" || t.Kind == "internet" || a.net.IP == "" || a.net.PrefixLen <= 0 {
+		return true
+	}
+	_, n, err := net.ParseCIDR(fmt.Sprintf("%s/%d", a.net.IP, a.net.PrefixLen))
+	return err != nil || n.Contains(net.ParseIP(t.IP))
+}
+
 func (a *App) tick() {
 	now := time.Now()
+	a.mu.Lock()
+	again := a.refresh > 0
+	if again {
+		a.refresh--
+	}
+	a.mu.Unlock()
+	if again {
+		a.refreshNet()
+	}
 	a.mu.Lock()
 	type job struct{ ip string }
 	jobs := make([]job, len(a.d.Targets))
 	for i, t := range a.d.Targets {
-		jobs[i] = job{t.IP}
+		if a.reachable(t) {
+			jobs[i] = job{t.IP}
+		}
 	}
 	a.mu.Unlock()
 
@@ -411,6 +434,21 @@ func (a *App) record(now time.Time, res []float32, link Link, linkUnknown bool) 
 			t.Series = append([]float32(nil), t.Series[cut:]...)
 		}
 	}
+	changed := link.Connected && link.SSID != "" && a.lastSSID != "" && link.SSID != a.lastSSID
+	oldSSID := a.lastSSID
+	if link.Connected && link.SSID != "" {
+		a.lastSSID = link.SSID
+	}
+	if changed {
+		a.settle, a.refresh = ms+15000, 5
+	}
+	if ms < a.settle { // the new address takes a few seconds, which is no outage
+		for i := range res {
+			if res[i] == pingLost {
+				res[i] = pingMissing
+			}
+		}
+	}
 	d.Ticks = append(d.Ticks, ms)
 	inetBad, inetN, routerBad := 0, 0, false
 	for i, t := range d.Targets {
@@ -451,12 +489,12 @@ func (a *App) record(now time.Time, res []float32, link Link, linkUnknown bool) 
 
 	prev := a.link
 	a.link = link
-	if prev.Connected && link.Connected && prev.BSSID != "" && link.BSSID != "" && prev.BSSID != link.BSSID {
+	if !changed && prev.Connected && link.Connected && prev.BSSID != "" && link.BSSID != "" && prev.BSSID != link.BSSID {
 		a.lastRoam = ms
 		a.addEvent(Event{Start: ms, End: ms, Kind: "roam", Text: fmt.Sprintf("Laptop switched from %s (%d dBm) to %s (%d dBm)", a.apLabel(prev.BSSID), prev.Signal, a.apLabel(link.BSSID), link.Signal)})
 	}
 
-	if !prev.Connected && link.Connected && a.cond == "wifi" {
+	if !changed && !prev.Connected && link.Connected && a.cond == "wifi" {
 		a.addEvent(Event{Start: ms, End: ms, Kind: "joined", Text: fmt.Sprintf("Laptop is back on the Wi-Fi through %s (%d dBm)", a.apLabel(link.BSSID), link.Signal)})
 	}
 
@@ -489,6 +527,15 @@ func (a *App) record(now time.Time, res []float32, link Link, linkUnknown bool) 
 			a.condEv = a.addEvent(Event{Start: start, Kind: cond, Text: text})
 		}
 		a.cond = cond
+	}
+	if changed {
+		text := fmt.Sprintf("Laptop changed from \"%s\" to \"%s\" (%s, %d dBm)", oldSSID, link.SSID, a.apLabel(link.BSSID), link.Signal)
+		n := len(d.Events) - 1
+		if n >= 0 && d.Events[n].Kind == "wifi" && d.Events[n].End == ms && ms-d.Events[n].Start <= 30000 {
+			d.Events[n].Kind, d.Events[n].Text = "network", text // the short gap belongs to the change
+		} else {
+			a.addEvent(Event{Start: ms, End: ms, Kind: "network", Text: text})
+		}
 	}
 	for _, t := range d.Targets {
 		if t.Kind != "ap" && t.Kind != "repeater" && t.Kind != "device" {
@@ -671,7 +718,7 @@ func (a *App) isOwn(ssid string) bool {
 	}
 	for _, f := range a.d.Fritz {
 		for _, w := range f.WLAN {
-			if w.SSID == ssid {
+			if w.Enabled && w.SSID == ssid { // a guest network that is off often has the same default name as a neighbour's
 				return true
 			}
 		}

@@ -114,3 +114,74 @@ func TestSeenFollowsSettings(t *testing.T) {
 		t.Fatalf("%+v", s)
 	}
 }
+
+// Separate names for 2.4 and 5 GHz plus a guest network with its own addresses.
+func TestSeveralNames(t *testing.T) {
+	a := newApp(demoPlat{}, "")
+	a.net = NetInfo{IP: "192.168.178.40", PrefixLen: 24, Gateway: "192.168.178.1", OnWifi: true}
+	a.d.Settings.SSIDs = []string{"Home-24", "Home-5", "Guests"}
+	a.d.Targets = append(a.d.Targets, &Target{ID: "ap", Name: "Ubiquiti", IP: "192.168.178.20", Kind: "ap"})
+	l24 := Link{Present: true, Connected: true, SSID: "Home-24", BSSID: "b4:fc:7d:00:00:21", Signal: -50}
+	guest := Link{Present: true, Connected: true, SSID: "Guests", BSSID: "b6:fc:7d:00:00:22", Signal: -50}
+	ok := func() []float32 { return []float32{3, 10, 10, 3} }
+	lost := func() []float32 { return []float32{pingLost, pingLost, pingLost, pingLost} }
+	now := time.Now()
+	step := func(n int, res func() []float32, l Link) {
+		for i := 0; i < n; i++ {
+			a.record(now, res(), l, false)
+			now = now.Add(tickEvery)
+		}
+	}
+	step(5, ok, l24)
+	step(3, lost, Link{Present: true})
+	step(6, lost, guest) // still waiting for the new address
+	a.net = NetInfo{IP: "192.168.179.20", PrefixLen: 24, Gateway: "192.168.179.1", OnWifi: true}
+	if a.reachable(a.d.Targets[3]) || !a.reachable(a.d.Targets[0]) || !a.reachable(a.d.Targets[1]) {
+		t.Fatal("the main network cannot answer from the guest network")
+	}
+	step(5, func() []float32 { return []float32{3, 10, 10, pingMissing} }, guest)
+	if len(a.d.Events) != 1 || a.d.Events[0].Kind != "network" || !strings.Contains(a.d.Events[0].Text, `from "Home-24" to "Guests"`) {
+		t.Fatalf("%+v", a.d.Events)
+	}
+	// A real drop in the same network still counts, and so does a silent router.
+	step(3, lost, Link{Present: true})
+	step(5, ok, guest)
+	step(5, lost, guest)
+	if n, _ := a.outages("wifi"); n != 1 {
+		t.Fatalf("%+v", a.d.Events)
+	}
+	if n, _ := a.outages("router"); n != 1 {
+		t.Fatalf("%+v", a.d.Events)
+	}
+
+	own := func(s, b, band string, ch int) AP {
+		return AP{SSID: s, BSSID: b, Band: band, Channel: ch, Signal: -50, Own: true, Security: "WPA2", PMF: "off", Vendor: "FRITZ!"}
+	}
+	a.d.APs = []AP{own("Home-24", "b4:fc:7d:00:00:21", "2.4 GHz", 6), own("Guests", "b6:fc:7d:00:00:22", "2.4 GHz", 6), own("Home-5", "b4:fc:7d:00:00:20", "5 GHz", 36),
+		{SSID: "n", BSSID: "02:99:99:00:00:01", Band: "2.4 GHz", Channel: 3, Signal: -55}}
+	for _, p := range a.d.APs[:3] {
+		a.d.Seen[p.BSSID] = p
+	}
+	a.d.Fritz = []*FritzInfo{{IP: "192.168.178.1", DHCP: map[string]string{"enabled": "1"}, WLAN: []FritzWLAN{{SSID: "Default Guest"}}}}
+	if a.isOwn("Default Guest") {
+		t.Fatal("a guest network that is off is not ours to look for")
+	}
+	n := 0
+	for _, f := range a.diagnose() {
+		if strings.Contains(f.Title, "overlap your 2.4") {
+			n++
+		}
+		if strings.Contains(f.Title, "in each other's way") || strings.Contains(f.Title, "security") {
+			t.Fatal(f)
+		}
+	}
+	if n != 1 {
+		t.Fatal("one radio, one finding, got", n)
+	}
+	if r := a.report(); strings.Contains(r, "nobody logged in to the router") || strings.Contains(r, "NOT READ") {
+		t.Fatal("the router was read, only from another network")
+	}
+	if l := settleBands([]WifiClient{{MAC: "a", Band: "5 GHz"}, {MAC: "a", Band: "guest"}, {MAC: "b", Band: "guest"}}); len(l) != 2 || l[0].Band != "5 GHz" || l[1].Band != "guest" {
+		t.Fatal(l)
+	}
+}

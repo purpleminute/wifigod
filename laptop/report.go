@@ -242,7 +242,7 @@ func (a *App) report() string {
 		}
 		var nets []string
 		for _, n := range s.Nets {
-			nets = append(nets, fmt.Sprintf("%s %s ch%d %s: %d", nz(n.Vendor, "?"), n.Band, n.Channel, shortMAC(n.BSSID), n.Signal))
+			nets = append(nets, fmt.Sprintf("\"%s\" %s %s ch%d %s: %d", cell(n.SSID), nz(n.Vendor, "?"), n.Band, n.Channel, shortMAC(n.BSSID), n.Signal))
 		}
 		note := s.Note
 		if s.OnCable {
@@ -409,7 +409,7 @@ func (a *App) reportTimeline(p func(string, ...any)) {
 func (a *App) reportFritzStatus(p func(string, ...any)) {
 	gw := a.net.Gateway
 	for _, f := range a.d.Fritz {
-		if f.IP == gw {
+		if f.isRouter(gw) {
 			gw = ""
 		}
 	}
@@ -463,7 +463,7 @@ func (a *App) reportCoverage(p func(string, ...any)) {
 	}
 	router, rep := false, 0
 	for _, f := range d.Fritz {
-		if f.IP == a.net.Gateway {
+		if f.isRouter(a.net.Gateway) {
 			router = true
 		} else {
 			rep++

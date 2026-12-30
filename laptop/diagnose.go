@@ -286,7 +286,7 @@ func (a *App) diagnose() []Finding {
 		}
 	}
 	if len(ssids) > 1 {
-		add("info", "Your access points use different names", strings.Join(ssids, ", ")+".", "Devices do not switch between different names by themselves. That is fine for a guest network. For the main network, use one name and one password everywhere.")
+		add("info", "Your access points use different names", strings.Join(ssids, ", ")+".", "With separate names for 2.4 and 5 GHz, a device stays on the name it knows, even when the signal gets too weak. Test each name by itself, and compare which one fails. For daily use, one name and one password for everything except the guests works best.")
 	}
 	vend := map[string]bool{}
 	for _, p := range own {
@@ -333,8 +333,12 @@ func (a *App) diagnose() []Finding {
 			break
 		}
 	}
+	told := map[string]bool{}
 	for _, p := range own {
-		if ev, best := neighbourOverlap(p, d.APs); ev != "" {
+		// The guest network is a second name on the same radio.
+		k := fmt.Sprint(p.Channel, p.BSSID[min(3, len(p.BSSID)):max(3, len(p.BSSID)-3)])
+		if ev, best := neighbourOverlap(p, d.APs); ev != "" && !told[k] {
+			told[k] = true
 			fix := "No other channel of 1, 6 and 11 is clearly better here. Move devices to 5 GHz."
 			if best > 0 {
 				fix = fmt.Sprintf("Channel %d is much quieter in the last scan. Set it as a fixed channel with 20 MHz.", best)
@@ -377,6 +381,10 @@ func (a *App) diagnose() []Finding {
 		if float64(n)/h > 6 {
 			add("warning", "The laptop keeps hopping between access points", fmt.Sprintf("%d switches in %.1f hours of measuring.", n, h), "If you were walking around, ignore this. Otherwise two access points are equally strong at this spot: reduce the power of one.")
 		}
+	}
+
+	if n, _ := a.outages("network"); n > 0 {
+		add("info", "The laptop changed between network names", plural(n, "time")+". Short gaps during these changes are not counted as drops.", "Fine if you did it by hand. If not, the laptop lost the first network: look at that moment in the join table of the report.")
 	}
 
 	// --- survey

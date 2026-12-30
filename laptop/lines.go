@@ -165,3 +165,6 @@ func (a *App) overrideFinding(add func(level, title, ev, fix string)) {
 	add(pick(trouble || n > 0, "warning", "info"), "RSN Override can keep devices out", strings.Join(ev, ". ")+".",
 		"Only act if devices hang on connecting. As a test, set WLAN > Sicherheit to WPA2 (CCMP) on that box and restart it. If that cures it, you can go back to WPA2+WPA3 and untick \"RSN Override aktivieren\" on fritz.box/support.lua instead.")
 }
+
+// isRouter also holds while the laptop is in the guest network, where the router has another address.
+func (f *FritzInfo) isRouter(gw string) bool { return f.IP == gw || f.DHCP["enabled"] == "1" }

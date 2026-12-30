@@ -17,4 +17,8 @@ for(let i=0;i<44000;i++)L.addSample(S,s(U5,5500,-60,3));A(S.samples.length<=4320
 const g=(...l)=>L.securityGap(l.map(([b,x])=>({bssid:b,security:x})));A.equal(g([F5,"WPA2+WPA3"],[F2,"WPA2"]),"info");A.equal(g([F5,"WPA2+WPA3"],[U5,"WPA2"]),"warn");A.equal(g([F5,"WPA3"],[U5,"WPA2"]),"crit");A.equal(g([F5,"WPA2"],[U5,"WPA2"]),"");
 const o=L.overlap({bssid:F2,freq:2437},[[2422,-55],[2422,-58],[2437,-75],[2412,-80]].map(([f,r])=>({ssid:"n",bssid:"02:00:00:00:00:01",freq:f,rssi:r})),["Home"]);A.equal(o.best,11);A(o.hit.includes("channel 3 at -55"));
 A.equal(L.overlap({bssid:F2,freq:2437},[{ssid:"n",bssid:"02:00:00:00:00:01",freq:2412,rssi:-50}],[]),null);
+{const N=L.fresh();N.own=["Home-24","Home-5","Guests"];N.room="Hall";const x=(ssid,b,f,r)=>({...ap(ssid,b,f,r,"WPA2")}),t1=t+1;
+L.ingest(N,{samples:Array.from({length:5},()=>({...s(F2,2437,-70,3),ssid:"Home-24"})),scan:{t:t+1,fresh:true,aps:[x("Home-24",F2,2437,-70),x("Guests","b6:fc:7d:00:00:22",2437,-70),x("Home-5",U5,5500,-45),x("n","02:00:00:00:00:01",2422,-50)]}});
+const p=L.survey(N,t1,"");A.equal(p.ssid,"Home-24");const f=L.findings(N).map(q=>q.t);A(!f.some(q=>q.includes("clings")),"another name is not a better box");A.equal(f.filter(q=>q.includes("overlap")).length,1);A(L.report(N).includes('"Home-5" Ubiquiti'));
+N.survey[0].nets[2].ssid=N.survey[0].nets[0].ssid=N.survey[0].nets[1].ssid="Home-24";A(L.findings(N).some(q=>q.t.includes("clings")))}
 console.log("logic ok, report "+r.length+" bytes");

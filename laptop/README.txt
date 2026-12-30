@@ -1,8 +1,8 @@
 Wi-Fi Doctor
 
 START ON LINUX
-  tar xzf wifi-doctor-1.3.2-linux.tar.gz
-  cd wifi-doctor-1.3.2
+  tar xzf wifi-doctor-1.3.3-linux.tar.gz
+  cd wifi-doctor-1.3.3
   sudo setcap cap_net_bind_service+ep ./wifi-doctor   (after every update, for the DHCP test)
   ./wifi-doctor
   Then open http://127.0.0.1:8377/ if the browser does not open by itself.

@@ -259,6 +259,7 @@ func (a *App) handler(host string) http.Handler {
 		a.d = newData()
 		a.d.Settings, a.d.Floors = s, fl
 		a.cond, a.condEv, a.devEv, a.dnsBad, a.mcastPeak, a.lastTick, a.link = "ok", -1, map[string]int{}, 0, 0, time.Time{}, Link{}
+		a.lastSSID, a.settle, a.refresh = "", 0, 0
 		a.mu.Unlock()
 		a.refreshNet()
 		go a.sweep()

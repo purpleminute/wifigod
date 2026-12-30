@@ -387,6 +387,10 @@ func (f *FritzClient) readWLAN(ctx context.Context, info *FritzInfo, miss func(s
 			Standard: m["NewStandard"], Encryption: m["NewBeaconType"], Band: m["NewX_AVM-DE_FrequencyBand"]}
 		// One question per device. The box also offers a complete list, but a real one answered
 		// with the devices of all radios for each radio, which put every device on every band.
+		band := fritzBand(w.Band, w.Channel)
+		if w.Band == "unknown" { // the guest network can run on both bands, the box does not say which
+			band = "guest"
+		}
 		if a, err := f.call(ctx, s, "GetTotalAssociations"); err == nil {
 			w.Clients = int(atoi64(a["NewTotalAssociations"]))
 			for k := 0; k < min(w.Clients, 64); k++ {
@@ -394,7 +398,7 @@ func (f *FritzClient) readWLAN(ctx context.Context, info *FritzInfo, miss func(s
 				if err != nil {
 					break // somebody left while we were counting
 				}
-				info.Clients = append(info.Clients, WifiClient{MAC: strings.ToLower(c["NewAssociatedDeviceMACAddress"]), IP: c["NewAssociatedDeviceIPAddress"], Band: fritzBand(w.Band, w.Channel),
+				info.Clients = append(info.Clients, WifiClient{MAC: strings.ToLower(c["NewAssociatedDeviceMACAddress"]), IP: c["NewAssociatedDeviceIPAddress"], Band: band,
 					Signal: int(atoi64(c["NewX_AVM-DE_SignalStrength"])), Mbit: int(atoi64(c["NewX_AVM-DE_Speed"])), Width: int(atoi64(c["NewX_AVM-DE_ChannelWidth"]))})
 			}
 		}
@@ -408,7 +412,9 @@ func settleBands(l []WifiClient) (out []WifiClient) {
 	at := map[string]int{}
 	for _, c := range l {
 		if i, ok := at[c.MAC]; ok && c.MAC != "" {
-			if out[i].Band != c.Band {
+			if out[i].Band == "guest" { // the other entry knows more
+				out[i] = c
+			} else if out[i].Band != c.Band && c.Band != "guest" {
 				out[i].Band = "band unknown"
 			}
 			continue
