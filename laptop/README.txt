@@ -1,0 +1,36 @@
+Wi-Fi Doctor
+
+START ON LINUX
+  tar xzf wifi-doctor-linux.tar.gz
+  cd wifi-doctor
+  sudo setcap cap_net_bind_service+ep ./wifi-doctor   (once, for the test that finds a second DHCP server)
+  ./wifi-doctor
+  Then open http://127.0.0.1:8377/ if the browser does not open by itself.
+
+  Needs NetworkManager for fresh Wi-Fi scans and the ping command. Most desktop
+  distributions have both. If the "Wi-Fi notes" of the report stay empty, your user may
+  not read the system log: sudo usermod -aG systemd-journal $USER, then log in again.
+
+START ON WINDOWS
+  Unpack the zip and start wifi-doctor.exe. Windows warns about an unknown publisher:
+  More info > Run anyway. Allow it in the firewall for private networks.
+  Turn on location access, otherwise Windows hides Wi-Fi details:
+  Settings > Privacy & security > Location, including desktop apps.
+
+TRY IT WITHOUT A NETWORK
+  ./wifi-doctor -demo      invented data, nothing is saved
+
+AT THE HOUSE
+  1. Laptop on the Wi-Fi, no cable. Start the app and leave it running.
+  2. "Networks nearby": tick every network name that is yours.
+  3. "Router and access point": read out the FRITZ!Box, then the repeater with its own
+     address, then the Ubiquiti if you have its device login. In the FRITZ!Box,
+     Heimnetz > Netzwerk > Netzwerkeinstellungen > "Zugriff für Anwendungen zulassen"
+     must be on.
+  4. "Signal map": measure two metres from each box first, then every room.
+  5. Plug the laptop into the LAN sockets and measure there too.
+  6. Leave it running for some hours on Wi-Fi, then an hour on a LAN cable at the FRITZ!Box.
+  7. "Report for Claude": fill in the questions, copy the report, paste it into the chat.
+
+The app only reads. It changes no settings. Passwords are never saved. Measurements stay
+on the laptop in the folder WiFiDoctor in your home folder.

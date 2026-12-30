@@ -1,0 +1,11 @@
+*.jks
+*.apk
+*.exe
+*.tar.gz
+*.zip
+android/out/
+laptop/dist/
+laptop/wifidoctor
+session*.json
+wifi-report-*.md
+*.log

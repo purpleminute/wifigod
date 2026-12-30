@@ -1,0 +1,82 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wi-Fi Doctor</title>
+<style>
+:root{color-scheme:light dark;--bg:#f4f5f6;--card:#fff;--ink:#191919;--dim:#5e6266;--line:#e0e2e5;--s1:#257de0;--warn:#fbb315;--crit:#dc3c3d;--good:#0aac23;--btn:#1b64be}
+@media(prefers-color-scheme:dark){:root{--bg:#111;--card:#191919;--ink:#efefef;--dim:#a3a3a3;--line:#333;--s1:#338ced;--btn:#2370cd}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,Roboto,sans-serif;padding-bottom:76px}
+main{padding:12px;max-width:700px;margin:auto}section{display:none}section.on{display:block}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
+h2{font-size:17px;margin:0 0 6px}p{margin:0 0 10px}.d{color:var(--dim);font-size:14px}
+.big{font-size:46px;font-weight:700;line-height:1.1}.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}.two b{display:block;font-size:19px;overflow-wrap:anywhere}
+nav{position:fixed;bottom:0;left:0;right:0;background:var(--card);border-top:1px solid var(--line);display:flex}
+nav button{flex:1;border:0;background:none;color:var(--dim);font:600 14px system-ui;padding:20px 2px;border-top:3px solid transparent}nav button.on{color:var(--ink);border-color:var(--s1)}
+.b{font:600 16px system-ui;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:13px 16px;width:100%;margin-top:8px}.b.m{background:var(--btn);border-color:var(--btn);color:#fff}.b:disabled{opacity:.55}
+input,select{font:inherit;width:100%;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);margin:4px 0 10px}
+label{font-weight:600}.row{border-top:1px solid var(--line);padding:9px 0;overflow-wrap:anywhere}.row:first-child{border:0}
+.warnbox{border-left:5px solid var(--warn)}.dot{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:7px}
+svg{width:100%;display:block}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;max-height:50vh;overflow:auto}
+</style></head><body><main>
+<div id="warn"></div>
+<section id="live"><div class="card"><div id="now"></div></div><div class="card"><h2>Signal, last 2 minutes</h2><div id="chart"></div></div><div class="card"><h2>What happens</h2><p class="d">Box changes, drops and every stage of joining.</p><div id="ev"></div></div></section>
+<section id="rooms"><div class="card"><h2>Measure a room</h2><label>Floor<select id="floor"></select></label><label>Room<input id="room" autocomplete="off" placeholder="Office"></label><label>Note (optional)<input id="note" autocomplete="off" placeholder="2 m from the FRITZ!Box"></label>
+<button class="b m" id="bM">Measure (10 s)</button><button class="b" id="bBad">Problem right here, right now</button><p class="d" id="mMsg" style="margin-top:10px" role="status"></p></div><div class="card"><h2>Measured rooms</h2><div id="sv"></div></div></section>
+<section id="join"><div class="card"><h2>Join test</h2><p class="d">The phone leaves the Wi-Fi, joins again and times each stage. Turn mobile data off first. Best run it in a room where devices hang.</p><label>Rounds<select id="rounds"><option>3<option selected>5<option>10<option>20</select></label><button class="b m" id="bJ">Start</button><p class="d" id="jMsg" style="margin-top:10px" role="status"></p></div><div class="card"><h2>Results</h2><div id="jo"></div></div></section>
+<section id="nets"><div class="card"><h2>Our radios</h2><p class="d" id="nMsg"></p><div id="own"></div></div><div class="card"><h2>Other networks</h2><p class="d">Tap a name if it is yours too.</p><div id="oth"></div></div></section>
+<section id="rep"><div class="card"><h2>Findings</h2><div id="fi"></div></div><div class="card"><h2>Report for Claude</h2><p class="d">Paste it into the chat together with the laptop report.</p><button class="b m" id="bC">Copy report</button><button class="b" id="bS">Share report</button><button class="b" id="bV">Show report</button><p class="d" id="rMsg" role="status" style="margin-top:10px"></p><pre id="rp" hidden></pre></div>
+<div class="card"><h2>More</h2><label>Also ping this address<input id="extra" inputmode="decimal" placeholder="Access point, e.g. 192.168.178.20"></label><button class="b" id="bF">Add floor</button><button class="b" id="bR">Delete all measurements</button></div></section>
+</main><nav id="nav"></nav>
+<script src="logic.js"></script><script>
+"use strict";
+const $=s=>document.querySelector(s),esc=s=>String(s??"").replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
+let S=fresh(),st={},measuring=false;
+try{const x=JSON.parse(Phone.load());if(x&&x.v===1)S={...fresh(),...x,last:null,open:null,bad:0}}catch(e){}
+window.saveNow=()=>Phone.save(JSON.stringify(S));
+const TABS=[["live","Live"],["rooms","Rooms"],["join","Join test"],["nets","Networks"],["rep","Report"]];let tab="live";
+$("#nav").innerHTML=TABS.map(t=>`<button data-t="${t[0]}">${t[1]}</button>`).join("");
+$("#nav").onclick=e=>{if(e.target.dataset.t){tab=e.target.dataset.t;draw();scrollTo(0,0)}};
+const col=v=>v>=-67?"var(--good)":v>=-72?"var(--warn)":"var(--crit)";
+const hm=t=>new Date(t).toLocaleTimeString("de-DE");
+function fill(){$("#floor").innerHTML=S.floors.map(f=>`<option ${f===S.floor?"selected":""}>${esc(f)}</option>`).join("");$("#extra").value=S.extra||"";Phone.setExtraTarget(S.extra||"")}
+function draw(){
+ document.querySelectorAll("section").forEach(s=>s.classList.toggle("on",s.id===tab));document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.t===tab));
+ const w=[];
+ if(S.demo)w.push(["Demo with invented data."]);
+ if(st.permission===false)w.push(["Allow precise location. Without it Android hides which box the phone is on. The app does not record where you are.","permission","Allow"],["No question appears? Allow it in the app settings.","app","App settings"]);
+ else if(st.locationOn===false)w.push(["Turn on location, otherwise Android blocks Wi-Fi scans.","location","Turn on"]);
+ if(st.wifiOn===false)w.push(["Wi-Fi is off.","wifi","Wi-Fi settings"]);
+ if(st.throttled&&tab!=="live")w.push(["Android allows only 4 scans in 2 minutes. Turn off \"Wi-Fi scan throttling\" (WLAN-Scandrosselung) in the developer options for a scan every 6 s.","developer","Developer options"]);
+ const wh=w.map(x=>`<div class="card warnbox"><p>${esc(x[0])}</p>${x[1]?`<button class="b" data-o="${x[1]}">${x[2]}</button>`:""}</div>`).join("");if($("#warn").dataset.h!==wh){$("#warn").dataset.h=wh;$("#warn").innerHTML=wh}
+ const l=S.last;
+ if(tab==="live"){
+  $("#now").innerHTML=l&&l.on?`<div class="big"><span class="dot" style="background:${col(l.rssi)}"></span>${l.rssi} dBm</div><p class="d">${word(l.rssi)}</p><div class="two"><div><b>${esc(vendor(l.bssid)||"Unknown brand")}</b><span class="d">Box, ${esc(tail(l.bssid))}</span></div><div><b>${chan(l.freq)[1]}, ch ${chan(l.freq)[0]}</b><span class="d">Band and channel</span></div><div><b>${l.router>=0?l.router.toFixed(0)+" ms":l.router===-1?"No answer":"…"}</b><span class="d">Router</span></div><div><b>${l.net>=0?l.net.toFixed(0)+" ms":l.net===-1?"No answer":"…"}</b><span class="d">Internet</span></div><div><b>${l.tx>0?l.tx:l.speed} Mbit/s</b><span class="d">Link speed</span></div><div><b>${esc(l.ssid||"?")}</b><span class="d">Network</span></div></div>`:`<div class="big">No Wi-Fi</div><p class="d">${l&&l.connected?"Connected, but Android hides the details until location is allowed.":"The phone is not connected."}</p>`;
+  const a=S.samples.slice(-120);let g="";for(const v of [-50,-70,-90])g+=`<line x1="30" x2="340" y1="${(-40-v)*2+5}" y2="${(-40-v)*2+5}" stroke="var(--line)"/><text x="25" y="${(-40-v)*2+9}" font-size="11" text-anchor="end" fill="var(--dim)">${v}</text>`;
+  let d="",pen=0;a.forEach((s,i)=>{if(!s[1]){pen=0;return}d+=(pen?"L":"M")+(30+310*i/119).toFixed(1)+" "+((-40-Math.max(-95,Math.min(-40,s[1])))*2+5);pen=1;if(i&&a[i-1][2]&&a[i-1][2]!==s[2])g+=`<line x1="${30+310*i/119}" x2="${30+310*i/119}" y1="5" y2="115" stroke="var(--dim)" stroke-dasharray="4 3"/>`});
+  $("#chart").innerHTML=`<svg viewBox="0 0 345 120" role="img" aria-label="Signal of the last two minutes">${g}<path d="${d}" fill="none" stroke="var(--s1)" stroke-width="2" stroke-linejoin="round"/></svg><p class="d">Dashed line: the phone changed box or band.</p>`;
+  $("#ev").innerHTML=S.events.slice(-40).reverse().map(e=>`<div class="row"><span class="d">${hm(e.t)}${e.end?", "+Math.round((e.end-e.t)/1000)+" s":""}${e.room?", "+esc(e.room):""}</span><br>${esc(e.text)}</div>`).join("")||"Nothing yet."}
+ if(tab==="rooms")$("#sv").innerHTML=S.survey.map((p,i)=>`<div class="row"><b><span class="dot" style="background:${p.connected?col(p.rssi):"var(--crit)"}"></span>${esc(p.room||"?")}</b> <span class="d">${esc(p.floor)}</span><br>${p.connected?`${p.rssi} dBm, ${word(p.rssi)}, ${esc(radio(p.bssid,p.freq))}${p.loss>0?`, ${p.loss} % lost`:""}`:"Not connected"}${p.nets?`<br><span class="d">${p.nets.map(n=>esc(radio(n.bssid,n.freq))+": "+n.rssi).join("<br>")}</span>`:'<br><span class="d">No fresh scan. Measure again after half a minute.</span>'}${p.note?`<br>${esc(p.note)}`:""}<button class="b" data-del="${i}">Delete</button></div>`).reverse().join("")||"None yet.";
+ if(tab==="join"){$("#bJ").textContent=st.join?"Stop":"Start";if(st.join)$("#jMsg").textContent=st.join+" running…";else if(/running/.test($("#jMsg").textContent))$("#jMsg").textContent="Finished.";
+  $("#jo").innerHTML=S.joins.map(j=>`<div class="row"><b><span class="dot" style="background:${j.result==="ok"?j.answerMs>8000?"var(--warn)":"var(--good)":"var(--crit)"}"></span>${j.result==="ok"?(j.answerMs/1000).toFixed(1)+" s":esc(j.result)}</b> <span class="d">${hm(j.t)}${j.room?", "+esc(j.room):""}</span>${j.result==="refused"?"<br>This phone does not allow the test.":`<br>${j.bssid&&j.freq>0?esc(radio(j.bssid,j.freq)):"no box"}<br><span class="d">Radio ${j.radioMs<0?"never":j.radioMs+" ms"}, address ${j.readyMs<0?"never":j.readyMs+" ms"}, router ${j.answerMs<0?"never":j.answerMs+" ms"}${j.lastStage?", last stage "+esc(j.lastStage):""}</span>`}</div>`).reverse().join("")||"None yet."}
+ if(tab==="nets"){const a=S.scan?S.scan.aps:[],r=x=>`${esc(radio(x.bssid,x.freq))}: <b>${x.rssi} dBm</b><br><span class="d">${x.width} MHz, ${esc(x.security)}${x.pmf?", PMF "+x.pmf:""}${x.standard?", "+esc(x.standard):""}${x.util>=0?`, channel ${x.util} % busy, ${x.stations} clients`:""}${x.age>15?`, ${x.age} s old`:""}</span>`;
+  $("#nMsg").textContent=S.scan?"Last scan "+hm(S.scan.t):"No scan yet.";const so=a.slice().sort((x,y)=>y.rssi-x.rssi);
+  $("#own").innerHTML=so.filter(x=>S.own.includes(x.ssid)).map(x=>`<div class="row">${esc(x.ssid)}<br>${r(x)}</div>`).join("")||"None yet.";
+  $("#oth").innerHTML=so.filter(x=>!S.own.includes(x.ssid)).map(x=>`<div class="row" ${x.ssid?`data-own="${esc(x.ssid)}"`:""}><b>${esc(x.ssid||"(hidden)")}</b> <span class="d">${chan(x.freq)[1]}, ch ${chan(x.freq)[0]}, ${x.rssi} dBm</span></div>`).join("")||"None."}
+ if(tab==="rep")$("#fi").innerHTML=findings(S).map(f=>`<div class="row"><b><span class="dot" style="background:var(--${f.l})"></span>${esc(f.t)}</b><br>${esc(f.e)}<br><span class="d">${esc(f.f)}</span></div>`).join("")||"Nothing found yet. Measure rooms and run the join test."}
+$("#warn").onclick=e=>{if(e.target.dataset.o)Phone.open(e.target.dataset.o)};
+$("#sv").onclick=e=>{const i=e.target.dataset.del;if(i!==undefined){if(e.target.textContent==="Delete"){e.target.textContent="Tap again to delete";measuringPause=Date.now()+3000;return}S.survey.splice(+i,1);measuringPause=0;saveNow();draw()}};let measuringPause=0;
+$("#oth").onclick=e=>{const r=e.target.closest("[data-own]");if(r){S.own.push(r.dataset.own);draw()}};
+$("#floor").onchange=e=>S.floor=e.target.value;$("#room").onchange=e=>S.room=e.target.value.trim();
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+$("#bM").onclick=async()=>{S.room=$("#room").value.trim();if(!S.room){$("#mMsg").textContent="Type the room name first.";$("#room").focus();return}
+ if(st.join){$("#mMsg").textContent="Wait until the join test is finished.";return}
+ $("#room").blur();$("#bM").disabled=true;const t0=Date.now();Phone.scan();let asked=t0;const lim=st.throttled?36000:14000;
+ for(;;){const t=Date.now()-t0,got=S.scan&&S.scan.fresh&&S.scan.t>=t0;if(t>=10000&&got||t>=lim)break;$("#mMsg").textContent=t<10000?`Stand still… ${Math.ceil((10000-t)/1000)} s`:"Waiting for Android to allow a scan…";if(!got&&Date.now()-asked>5000){asked=Date.now();Phone.scan()}await wait(250)}
+ const p=survey(S,t0,$("#note").value.trim());$("#mMsg").textContent=p.connected?`Saved: ${p.room}, ${p.rssi} dBm, ${word(p.rssi)}.`:`Saved: no connection in ${p.room}.`;$("#note").value="";$("#bM").disabled=false;saveNow();draw()};
+$("#bBad").onclick=()=>{S.room=$("#room").value.trim();S.events.push({t:Date.now(),kind:"marked",room:S.room,text:"Problem marked by hand"+($("#note").value?": "+$("#note").value:"")+(S.last&&S.last.on?`. Phone on ${radio(S.last.bssid,S.last.freq)}, ${S.last.rssi} dBm`:". Phone not connected")});$("#note").value="";$("#mMsg").textContent="Marked at "+hm(Date.now())+".";saveNow()};
+$("#bJ").onclick=()=>{if(st.join){Phone.stopJoinTest();$("#jMsg").textContent="Stopping after this round.";return}S.room=$("#room").value.trim();$("#jMsg").textContent=Phone.joinTest(+$("#rounds").value)||"Test running…"};
+$("#bC").onclick=()=>{const t=report(S);Phone.copy(t);$("#rMsg").textContent=`Copied (${Math.ceil(t.length/1024)} KB).`};$("#bS").onclick=()=>Phone.share(report(S));
+$("#bV").onclick=()=>{const p=$("#rp");p.hidden=!p.hidden;p.textContent=report(S);$("#bV").textContent=p.hidden?"Show report":"Hide report"};
+$("#extra").onchange=e=>{S.extra=e.target.value.trim();Phone.setExtraTarget(S.extra);saveNow()};
+$("#bF").onclick=()=>{const b=$("#bF");if($("#nf"))return;const i=document.createElement("input");i.id="nf";i.placeholder="Name, e.g. Upstairs, then Enter";b.after(i);i.focus();i.onchange=()=>{const v=i.value.trim();i.remove();if(v&&!S.floors.includes(v)){S.floors.push(v);S.floor=v;fill();saveNow();b.textContent="Add floor ("+S.floors.length+")"}}};
+let rs=0;$("#bR").onclick=e=>{if(!rs){e.target.textContent="Tap again to delete everything";rs=setTimeout(()=>{rs=0;e.target.textContent="Delete all measurements"},4000);return}clearTimeout(rs);rs=0;e.target.textContent="Delete all measurements";const o=S;S=fresh();S.floors=o.floors;S.floor=o.floor;S.own=o.own;S.extra=o.extra;saveNow();fill();draw()};
+let n=0;function step(){try{const d=JSON.parse(Phone.poll());if(!d.error){st=d;ingest(S,d)}}catch(e){}if(Date.now()>measuringPause)draw();if(++n%30===0)saveNow()}
+fill();draw();step();setInterval(step,1000);
+</script></body></html>

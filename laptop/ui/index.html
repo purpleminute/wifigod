@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wi-Fi Doctor</title>
+<link rel="icon" href="data:,">
+<style>
+:root{color-scheme:light;--bg:#f4f5f6;--card:#fff;--ink:#191919;--dim:#5e6266;--line:#e0e2e5;--s1:#257de0;--s2:#f47230;--s3:#00b894;--s4:#f2a600;--s5:#ee7fac;--s6:#008a17;--s7:#6a4ce2;--good:#0aac23;--warn:#fbb315;--crit:#dc3c3d;--btn:#1b64be}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#111;--card:#191919;--ink:#efefef;--dim:#a3a3a3;--line:#333;--s1:#338ced;--s2:#e76624;--s3:#00a888;--s4:#d28e05;--s5:#e24d8b;--s6:#0aac23;--s7:#9887ef;--btn:#2370cd}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,"Segoe UI",Ubuntu,sans-serif}
+header{background:var(--card);border-bottom:1px solid var(--line);padding:12px 20px 0;position:sticky;top:0;z-index:5}
+.top{display:flex;gap:16px;align-items:center;flex-wrap:wrap;max-width:1180px;margin:auto}
+h1{font-size:18px;margin:0}h2{font-size:17px;margin:0 0 4px}h3{font-size:15px;margin:0 0 4px}
+#status{display:flex;align-items:center;gap:8px;font-weight:600}
+nav{display:flex;gap:4px;max-width:1180px;margin:8px auto 0;overflow-x:auto}
+nav button{background:none;border:0;border-bottom:3px solid transparent;border-radius:0;color:var(--dim);padding:8px 12px;font-weight:600;white-space:nowrap}
+nav button[aria-selected=true]{color:var(--ink);border-color:var(--s1)}
+main{max-width:1180px;margin:0 auto;padding:20px}
+section{display:none}section.on{display:block}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+.p{color:var(--dim);margin:0 0 12px;max-width:75ch}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin-bottom:16px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.tile b{display:block;font-size:22px;line-height:1.3;overflow-wrap:anywhere}.tile span{color:var(--dim);font-size:13px}
+button,select,input,textarea{font:inherit;color:inherit}
+button{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 14px;cursor:pointer}
+button.main{background:var(--btn);border-color:var(--btn);color:#fff;font-weight:600}
+button:disabled{opacity:.55;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,canvas:focus-visible{outline:2px solid var(--s1);outline-offset:2px}
+input,select,textarea{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;width:100%}
+label{display:block;font-weight:600;margin-bottom:10px}label>*{margin-top:4px;font-weight:400}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.row>select{width:auto}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}.grid .card{margin:0}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;padding:6px 10px 6px 0;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--dim);font-weight:600;white-space:nowrap}
+.chart{position:relative}.chart svg{display:block;width:100%;height:auto;overflow:visible}
+.tip{position:absolute;pointer-events:none;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:13px;box-shadow:0 4px 14px #0003;display:none;z-index:3;white-space:nowrap}
+.legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--dim);margin:4px 0 8px}
+.key{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle}
+.ic{display:inline-flex;width:20px;height:20px;border-radius:50%;align-items:center;justify-content:center;font-size:13px;font-weight:700;color:#111;flex:none}
+.find{display:flex;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}.find:last-child{border:0}.find p{margin:2px 0;max-width:85ch;overflow-wrap:anywhere}
+.msg{margin:10px 0 0;overflow-wrap:anywhere}.err{color:var(--crit)}
+.note{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--warn);border-radius:8px;padding:10px 14px;margin-bottom:12px}
+canvas{width:100%;border:1px solid var(--line);border-radius:8px;cursor:crosshair;display:block;touch-action:manipulation}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:420px;overflow:auto;background:var(--bg);padding:12px;border-radius:8px;font-size:12.5px;margin:12px 0 0}
+.map{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px}@media(max-width:860px){.map{grid-template-columns:1fr}}
+ol{padding-left:20px;margin:0}ol li{margin-bottom:8px}
+</style>
+</head>
+<body>
+<header><div class="top"><h1>Wi-Fi Doctor</h1><div id="status" role="status">Starting…</div></div>
+<nav role="tablist" id="nav"></nav></header>
+<main>
+<div id="notes"></div>
+
+<section id="live">
+ <div class="tiles" id="tiles"></div>
+ <div class="card">
+  <div class="row" style="justify-content:space-between"><h2>Answer time</h2>
+   <select id="range" aria-label="Time range"><option value="10">Last 10 minutes</option><option value="30" selected>Last 30 minutes</option><option value="120">Last 2 hours</option><option value="720">Last 12 hours</option><option value="0">Everything</option></select></div>
+  <div class="legend" id="leg"></div><div class="chart" id="cPing"></div>
+  <h3 style="margin-top:18px">Lost answers in percent</h3><div class="chart" id="cLoss"></div>
+  <h3 style="margin-top:18px">Wi-Fi signal of this laptop in dBm</h3><div class="chart" id="cSig"></div>
+ </div>
+ <div class="card"><h2>Numbers for this time range</h2><div class="scroll" id="stats"></div></div>
+ <div class="card"><h2>Events</h2><p class="p">Drops, switches between access points and reconnects, newest first.</p><div class="scroll" id="events"></div></div>
+ <div class="card"><h2>Internet speed</h2><p class="p">Takes about 20 seconds and uses up to a few hundred megabytes.</p><button id="bSpeed">Run speed test</button><div id="speed"></div></div>
+</section>
+
+<section id="find"><div class="card"><h2>What the app found</h2><p class="p">Simple rules, updated as you measure. For the full analysis, send the report to Claude.</p><div id="findings"></div></div></section>
+
+<section id="map">
+ <div class="map"><div class="card">
+  <div class="row" style="margin-bottom:10px"><select id="floor" aria-label="Floor"></select><button id="bFloor">Add floor</button><button id="bPlan">Use a picture as plan</button><input type="file" id="fPlan" accept="image/*" hidden>
+  <select id="layer" aria-label="What the map shows"></select></div>
+  <canvas id="cv" width="1000" height="640" tabindex="0" aria-label="Map. Click where you are standing."></canvas>
+  <div class="legend" id="mapLeg" style="margin-top:8px"></div>
+ </div>
+ <div><div class="card"><h2>Measure here</h2>
+  <ol class="p" style="padding-left:20px"><li>Carry the laptop into the room, without a LAN cable.</li><li>Click your position on the map. The grid stands for the whole floor. You can skip this.</li><li>Name the room and measure. Stand still for about 10 seconds.</li></ol>
+  <label>Room<input id="room" list="rooms" autocomplete="off"><datalist id="rooms"></datalist></label>
+  <label>Note (optional)<input id="pnote" autocomplete="off" placeholder="Phone could not connect here"></label>
+  <button class="main" id="bMeasure">Measure</button><div id="mMsg" class="msg" role="status"></div>
+  <p class="p" style="margin-top:12px">To test a LAN socket, plug the laptop into it and measure. The app then notes the speed of that socket.</p></div></div></div>
+ <div class="card"><h2>All measurements</h2><div class="scroll" id="points"></div></div>
+</section>
+
+<section id="air"><div class="card"><div class="row" style="justify-content:space-between"><h2>Wi-Fi networks around you</h2><button id="bScan">Scan again</button></div><p class="p" id="airNote"></p><div class="scroll" id="aps"></div></div></section>
+
+<section id="dev"><div class="card"><div class="row" style="justify-content:space-between"><h2>Devices in the network</h2><button id="bSweep">Search again</button></div><p class="p">The router, access point and repeater are watched automatically. Watch up to five more, for example the switch or a problem device.</p><div class="scroll" id="devs"></div></div></section>
+
+<section id="boxes"><div class="grid">
+ <div class="card"><h2>FRITZ!Box and FRITZ!Repeater</h2><p class="p">Reads the event log, DSL values, Wi-Fi settings and device list. It only reads and changes nothing. The password is used once and not saved.</p>
+  <form id="fF"><label>Address<input name="ip" required></label><label>User name (leave empty if the box only asks for a password)<input name="user" autocomplete="off"></label><label>Password<input name="pass" type="password" autocomplete="off" required></label><button class="main">Read out</button><div class="msg" role="status"></div></form></div>
+ <div class="card"><h2>Ubiquiti access point</h2><p class="p">Reads channel load and the signal of every connected device. This needs the device (SSH) login, not the Ubiquiti account. In the UniFi app, look for it in the settings of the access point or under device authentication. If you cannot find it, skip this step.</p>
+  <form id="fU"><label>Address<input name="ip" required></label><label>User name<input name="user" autocomplete="off" required></label><label>Password<input name="pass" type="password" autocomplete="off" required></label><button class="main">Read out</button><div class="msg" role="status"></div></form></div>
+ </div><div id="boxOut" style="margin-top:16px"></div></section>
+
+<section id="report"><div class="card"><h2>1. Describe the problem</h2><p class="p">Short answers are enough. They help a lot with the analysis.</p><div id="qs"></div></div>
+ <div class="card"><h2>2. Send it to Claude</h2><p class="p">The report leaves out passwords, public addresses, phone numbers and neighbours' network names. It does contain the names of your devices and rooms, and lines from the FRITZ!Box log.</p>
+ <div class="row"><button class="main" id="bCopy">Copy report</button><button id="bSave">Save as file</button><button id="bShow">Show report</button></div><div id="rMsg" class="msg" role="status"></div><pre id="rep" hidden></pre></div>
+ <div class="card"><h2>Start over</h2><p class="p">Begins a new measurement. The old one is kept as a file in the folder WiFiDoctor in your home folder.</p><button id="bReset">Start new measurement</button></div></section>
+</main>
+<script>
+"use strict";
+const $=s=>document.querySelector(s),esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const TABS=[["live","Live"],["find","Findings"],["map","Signal map"],["air","Networks nearby"],["dev","Devices"],["boxes","Router and access point"],["report","Report for Claude"]];
+let S=null,floors=[],pos=null,imgs={},busy=false;
+const time=(t,s)=>new Date(t).toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit",...(s?{second:"2-digit"}:{})});
+const day=t=>new Date(t).toLocaleDateString("de-DE",{day:"2-digit",month:"2-digit"});
+function dur(ms){const s=Math.round(ms/1000);return s<60?s+" s":s<3600?Math.round(s/60)+" min":Math.floor(s/3600)+" h "+Math.floor(s%3600/60)+" min"}
+const css=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+async function post(p,b){const r=await fetch("/api/"+p,{method:"POST",headers:{"X-WiFi-Doctor":"1","Content-Type":"application/json"},body:JSON.stringify(b||{})});const j=await r.json().catch(()=>({error:"The app answered "+r.status}));if(!r.ok)throw Error(j.error);return j}
+const icon=l=>{const m={critical:["--crit","!"],warning:["--warn","!"],info:["--s1","i"],good:["--good","✓"]}[l];return `<span class="ic" style="background:var(${m[0]})" role="img" aria-label="${l}">${m[1]}</span>`};
+const sigWord=v=>v>=-55?"very good":v>=-67?"good":v>=-72?"usable":v>=-80?"weak":"unusable";
+
+function show(t){document.querySelectorAll("section").forEach(s=>s.classList.toggle("on",s.id===t));document.querySelectorAll("nav button").forEach(b=>b.setAttribute("aria-selected",b.dataset.t===t));location.hash=t;render()}
+$("#nav").innerHTML=TABS.map(([i,n])=>`<button role="tab" data-t="${i}">${n}</button>`).join("");
+$("#nav").onclick=e=>{const t=e.target.dataset.t;if(t)show(t)};
+
+async function load(){
+ try{const r=await fetch("/api/state?min="+$("#range").value);S=await r.json();render()}
+ catch(e){$("#status").innerHTML=icon("critical")+"The app is not running any more. Start it again."}
+}
+async function loadFloors(){floors=await(await fetch("/api/floors")).json();const v=$("#floor").value;$("#floor").innerHTML=floors.map(f=>`<option>${esc(f.name)}</option>`).join("");if(floors.some(f=>f.name===v))$("#floor").value=v;
+ for(const f of floors)if(f.image&&imgs[f.name]?.src!==f.image){const i=new Image;i.onload=drawMap;i.src=f.image;imgs[f.name]=i}else if(!f.image)delete imgs[f.name];
+ drawMap()}
+
+const COND={ok:["good","Connection is fine"],wifi:["critical","Wi-Fi connection lost"],router:["critical","Router does not answer"],internet:["critical","Internet is down, home network works"],dns:["warning","Website names cannot be looked up"]};
+function render(){
+ if(!S)return;
+ const L=S.link,c=S.netErr&&!S.net.gateway?["critical","Not connected to a network"]:COND[S.cond];
+ $("#status").innerHTML=icon(c[0])+esc(c[1]);
+ const n=[];if(S.demo)n.push("Demo with invented data. Nothing here comes from a real network.");
+ if(S.linkErr)n.push(esc(S.linkErr)+(S.platform.startsWith("Windows")?' <button id="bLoc">Open location settings</button>':""));
+ if(S.pingErr)n.push(esc(S.pingErr));
+ const nh=n.map(x=>`<div class="note">${x}</div>`).join("");if($("#notes").dataset.h!==nh){$("#notes").dataset.h=nh;$("#notes").innerHTML=nh;const b=$("#bLoc");if(b)b.onclick=()=>post("location").catch(()=>{})}
+ const on=document.querySelector("section.on")?.id;
+ if(on==="live")live();
+ if(on==="find")$("#findings").innerHTML=S.findings.length?S.findings.map(f=>`<div class="find">${icon(f.level)}<div><h3>${esc(f.title)}</h3><p>${esc(f.evidence)}</p><p><b>What to do:</b> ${esc(f.fix)}</p></div></div>`).join(""):"<p>Nothing measured yet.</p>";
+ if(on==="map")mapTab();
+ if(on==="air")air();if(on==="dev")devs();if(on==="boxes")boxes();if(on==="report")qs();
+}
+function live(){
+ const L=S.link,drops=S.events.filter(e=>["wifi","router","internet"].includes(e.kind)).length;
+ const ap=S.aps.find(a=>a.bssid===L.bssid);
+ const t=[];
+ t.push([S.net.onWifi?"Wi-Fi":"LAN cable"+(S.net.linkMbit?`, ${S.net.linkMbit} Mbit/s`:""),"Connected by"]);
+ if(L.connected){t.push([(ap?.vendor||"Unknown brand")+" "+L.band,`Radio in use, channel ${L.channel||"?"}, …${esc(L.bssid.slice(12))}`]);t.push([L.signal+" dBm","Signal, "+sigWord(L.signal)])}
+ else t.push([L.present?"Not connected":"No adapter","Wi-Fi"]);
+ t.push([drops,"Drops in the event list"]);t.push([dur(S.measured),"Measured so far"]);
+ $("#tiles").innerHTML=t.map(x=>`<div class="tile"><b>${esc(x[0])}</b><span>${esc(x[1])}</span></div>`).join("");
+ const ser=S.series.filter(s=>s.ip).map((s,i)=>({...s,color:`var(--s${i%7+1})`,dash:i>6?"5 4":""}));
+ $("#leg").innerHTML=ser.map(s=>`<span><i class="key" style="background:${s.color}"></i>${esc(s.name)}</span>`).join("");
+ chart($("#cPing"),S.t,ser.map(s=>({name:s.name,color:s.color,dash:s.dash,v:s.ms.map(x=>x<0?null:x),raw:s.ms})),{unit:" ms",min:0,cap:true});
+ chart($("#cLoss"),S.t,ser.map(s=>({name:s.name,color:s.color,dash:s.dash,v:s.loss.map(x=>x<0?null:x)})),{unit:" %",min:0,max:100,h:130});
+ chart($("#cSig"),S.t,[{name:"Signal",color:"var(--s1)",v:S.signal.map(x=>x||null)}],{unit:" dBm",min:-95,max:-35,h:150,ref:[-70,"weak below -70"]});
+ $("#stats").innerHTML=`<table><tr><th>Target<th>Address<th>Pings<th>Lost<th>Average<th>95 % below<th>Slowest</tr>`+S.stats.filter(s=>s.sent).map(s=>`<tr><td>${esc(s.name)}<td>${s.ip}<td>${s.sent}<td>${s.lossPct.toFixed(1)} %<td>${s.avg.toFixed(1)} ms<td>${s.p95.toFixed(1)} ms<td>${s.max.toFixed(0)} ms</tr>`).join("")+"</table>";
+ const lv={wifi:"critical",router:"critical",internet:"critical",dns:"warning",device:"warning",radiogone:"critical",ipconflict:"critical",reconnect:"warning"};
+ $("#events").innerHTML=S.events.length?`<table><tr><th><th>Time<th>Length<th>What happened</tr>`+[...S.events].reverse().map(e=>`<tr><td>${icon(lv[e.kind]||"info")}<td style="white-space:nowrap">${day(e.start)} ${time(e.start,1)}<td style="white-space:nowrap">${e.end?(e.end>e.start?dur(e.end-e.start):""):"still going"}<td>${esc(e.text)}</tr>`).join("")+"</table>":"<p>No events so far.</p>";
+ $("#speed").innerHTML=S.speed.length?`<div class="scroll"><table><tr><th>Time<th>Over<th>Download<th>Upload<th>Ping idle<th>Ping under load</tr>`+[...S.speed].reverse().map(s=>s.err?`<tr><td>${time(s.t)}<td colspan=5>${esc(s.err)}</tr>`:`<tr><td>${day(s.t)} ${time(s.t)}<td>${s.onWifi?"Wi-Fi":"LAN cable"}<td>${s.downMbit.toFixed(0)} Mbit/s<td>${s.upMbit.toFixed(0)} Mbit/s<td>${s.idlePing.toFixed(0)} ms<td>${s.loadPing.toFixed(0)} ms</tr>`).join("")+"</table></div>":"";
+}
+function chart(el,t,ser,o){
+ const W=1100,H=o.h||230,l=44,r=8,top=8,b=22;
+ if(!t||t.length<2){el.innerHTML='<p class="p">Collecting the first measurements…</p>';return}
+ let max=o.max;
+ if(max===undefined){const all=ser.flatMap(s=>s.v.filter(x=>x!==null)).sort((a,b)=>a-b);const q=all.length?all[Math.floor(.99*(all.length-1))]:10;max=[5,10,20,40,60,100,200,400,1000,2000].find(x=>x>=q*1.1)||2000}
+ const min=o.min,X=i=>l+(W-l-r)*(t[i]-t[0])/(t[t.length-1]-t[0]),Y=v=>top+(H-top-b)*(1-(Math.min(max,Math.max(min,v))-min)/(max-min));
+ let g="";for(let k=0;k<=(H<200?2:4);k++){const v=min+(max-min)*k/(H<200?2:4);g+=`<line x1="${l}" x2="${W-r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${l-6}" y="${Y(v)+4}" text-anchor="end" font-size="12" fill="var(--dim)">${+v.toFixed(1)}</text>`}
+ for(let k=0;k<=5;k++){const v=t[0]+(t[t.length-1]-t[0])*k/5;g+=`<text x="${l+(W-l-r)*k/5}" y="${H-4}" text-anchor="${k?k==5?"end":"middle":"start"}" font-size="12" fill="var(--dim)">${time(v)}</text>`}
+ const gap=3*(t[1]-t[0])+1000;
+ const bad=S.events.filter(e=>["wifi","router","internet"].includes(e.kind)&&(e.end||t[t.length-1])>=t[0]&&e.start<=t[t.length-1]);
+ const xt=v=>l+(W-l-r)*(Math.min(t[t.length-1],Math.max(t[0],v))-t[0])/(t[t.length-1]-t[0]);
+ for(const e of bad){const x=xt(e.start);g+=`<rect x="${x}" y="${top}" width="${Math.max(2,xt(e.end||t[t.length-1])-x)}" height="${H-top-b}" fill="var(--crit)" opacity=".14"/>`}
+ if(o.ref)g+=`<line x1="${l}" x2="${W-r}" y1="${Y(o.ref[0])}" y2="${Y(o.ref[0])}" stroke="var(--dim)" stroke-width="1.5" stroke-dasharray="6 4"/><text x="${W-r}" y="${Y(o.ref[0])+15}" text-anchor="end" font-size="12" fill="var(--dim)">${o.ref[1]}</text>`;
+ for(const s of ser){let d="",pen=false;s.v.forEach((v,i)=>{if(v===null){pen=false;return}if(i&&t[i]-t[i-1]>gap)pen=false;d+=(pen?"L":"M")+X(i).toFixed(1)+" "+Y(v).toFixed(1);if(!pen&&(i+1>=s.v.length||s.v[i+1]===null))d+="h.1";pen=true});g+=`<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" ${s.dash?`stroke-dasharray="${s.dash}"`:""}/>`}
+ let tip=el.querySelector(".tip");
+ const svg=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Chart over time. The table below lists the numbers.">${g}<line class="x" y1="${top}" y2="${H-b}" stroke="var(--dim)" visibility="hidden"/></svg>`;
+ if(!tip){el.innerHTML=svg+'<div class="tip"></div>';tip=el.querySelector(".tip")}else{const old=el.querySelector("svg");old.outerHTML=svg}
+ el.onpointermove=e=>{const box=el.getBoundingClientRect(),x=(e.clientX-box.left)*W/box.width;let i=0,m=1e9;t.forEach((_,k)=>{const q=Math.abs(X(k)-x);if(q<m){m=q;i=k}});
+  const ln=el.querySelector(".x");ln.setAttribute("x1",X(i));ln.setAttribute("x2",X(i));ln.setAttribute("visibility","visible");
+  tip.innerHTML=`<b>${time(t[i],1)}</b>`+ser.map(s=>`<div><i class="key" style="background:${s.color}"></i>${esc(s.name)}: ${s.v[i]===null?(s.raw&&s.raw[i]===-1?"no answer":"not measured"):s.v[i].toFixed(o.unit===" dBm"?0:1)+o.unit}</div>`).join("");
+  tip.style.display="block";const px=X(i)*box.width/W;tip.style.left=(px>box.width/2?px-tip.offsetWidth-12:px+12)+"px";tip.style.top="8px"};
+ el.onpointerleave=()=>{tip.style.display="none";el.querySelector(".x").setAttribute("visibility","hidden")};
+}
+
+// --- map
+const RAMP=["#cce3fd","#9dc8f7","#6aabf1","#338ced","#2370cd","#1757ac","#0e3d7e"],EDGE=[-85,-79,-73,-67,-61,-55];
+const col=v=>RAMP[EDGE.filter(e=>v>=e).length];
+function mapTab(){
+ const nets={};S.survey.forEach(p=>(p.nets||[]).forEach(n=>nets[n.bssid]=`${n.vendor||"Unknown brand"} ${n.band}, …${n.bssid.slice(12)}`));
+ const opts=[["best","Strongest radio"],["conn","Radio the laptop used"],...Object.entries(nets)],h=opts.map(o=>`<option value="${esc(o[0])}">${esc(o[1])}</option>`).join("");
+ const l=$("#layer");if(l.dataset.h!==h){const v=l.value;l.dataset.h=h;l.innerHTML=h;if(opts.some(o=>o[0]===v))l.value=v}
+ const rm=[...new Set(S.survey.map(p=>p.room).filter(Boolean))];$("#rooms").innerHTML=rm.map(r=>`<option value="${esc(r)}">`).join("");
+ $("#points").innerHTML=S.survey.length?`<table><tr><th>Floor<th>Room<th>Radio in use<th>Signal<th>Lost<th>Ping<th>Note<th></tr>`+[...S.survey].reverse().map(p=>`<tr><td>${esc(p.floor)}<td>${esc(p.room||"?")}<td>${p.onCable?"LAN socket":p.connected?esc(p.band)+" …"+esc(p.bssid.slice(12)):"Not connected"}<td>${p.onCable?(p.linkMbit?p.linkMbit+" Mbit/s":"unknown speed"):p.connected?p.signal+" dBm, "+sigWord(p.signal):""}<td>${p.loss<0?"":p.loss.toFixed(0)+" %"}<td>${p.pingAvg?p.pingAvg.toFixed(0)+" ms":""}<td>${esc(p.note)}<td><button data-del="${p.id}">Delete</button></tr>`).join("")+"</table>":"<p>No measurements yet.</p>";
+ drawMap()}
+const val=(p,l)=>{if(l==="conn")return p.onCable||!p.connected?(p.onCable?null:-95):p.signal;const n=p.nets||[];if(l==="best")return n.length?Math.max(...n.map(x=>x.signal)):p.onCable?null:(p.connected?p.signal:-95);const x=n.find(x=>x.bssid===l);return x?x.signal:(p.onCable&&!n.length?null:-95)};
+function drawMap(){
+ const cv=$("#cv"),f=$("#floor").value,im=imgs[f],l=$("#layer").value||"best";
+ cv.height=im&&im.naturalWidth?Math.round(1000*Math.min(1.6,im.naturalHeight/im.naturalWidth)):640;
+ const W=cv.width,H=cv.height,c=cv.getContext("2d");c.fillStyle=css("--card");c.fillRect(0,0,W,H);
+ if(im&&im.naturalWidth)c.drawImage(im,0,0,W,H);
+ const all=S?S.survey.filter(p=>p.floor===f&&p.x>=0):[],pts=all.map(p=>({x:p.x*W,y:p.y*H,v:val(p,l),p}));
+ const use=pts.filter(p=>p.v!==null);
+ if(use.length){const st=10,R=W*.22;c.globalAlpha=im?.naturalWidth?.5:.85;for(let y=0;y<H;y+=st)for(let x=0;x<W;x+=st){let s=0,w=0,m=1e9;for(const p of use){const d=Math.hypot(p.x-x-st/2,p.y-y-st/2);m=Math.min(m,d);const k=1/(d*d+100);s+=k*p.v;w+=k}if(m<R){c.fillStyle=col(s/w);c.fillRect(x,y,st,st)}}c.globalAlpha=1}
+ if(!(im&&im.naturalWidth)){c.strokeStyle=css("--line");c.lineWidth=1;c.beginPath();for(let x=0;x<=W;x+=50){c.moveTo(x,0);c.lineTo(x,H)}for(let y=0;y<=H;y+=50){c.moveTo(0,y);c.lineTo(W,y)}c.globalAlpha=.6;c.stroke();c.globalAlpha=1}
+ c.font="600 17px system-ui,sans-serif";c.textAlign="center";
+ for(const p of pts){c.beginPath();c.arc(p.x,p.y,8,0,7);c.fillStyle="#191919";c.fill();c.lineWidth=2;c.strokeStyle="#fff";c.stroke();
+  const tx=(p.p.room||"")+(p.v===null?"":" "+(p.v<=-95?"none":p.v)),w=c.measureText(tx).width+12,x=Math.min(W-w/2-4,Math.max(w/2+4,p.x)),y=p.y>H-50?p.y-22:p.y+30;c.fillStyle="#ffffffe6";c.fillRect(x-w/2,y-17,w,24);c.fillStyle="#191919";c.fillText(tx,x,y)}
+ if(pos){c.beginPath();c.arc(pos.x*W,pos.y*H,12,0,7);c.lineWidth=4;c.strokeStyle=css("--s2");c.stroke()}
+ if(!pts.length&&!pos&&!im){c.fillStyle=css("--dim");c.fillText("Click where you are standing",W/2,H/2)}
+ $("#mapLeg").innerHTML="<span>dBm:</span>"+RAMP.map((r,i)=>`<span><i class="key" style="background:${r};height:12px;border:1px solid var(--line)"></i>${i===0?"below "+EDGE[0]:i===RAMP.length-1?EDGE[i-1]+" or better":EDGE[i-1]+" to "+(EDGE[i]-1)}</span>`).join("");
+}
+$("#cv").onclick=e=>{const b=e.target.getBoundingClientRect();pos={x:(e.clientX-b.left)/b.width,y:(e.clientY-b.top)/b.height};drawMap();$("#room").focus()};
+$("#floor").onchange=()=>{pos=null;drawMap()};$("#layer").onchange=drawMap;
+$("#bFloor").onclick=async()=>{const old=$("#newFloor");if(old){old.focus();return}
+ const f=document.createElement("form");f.className="row";f.style.marginBottom="10px";f.innerHTML='<input id="newFloor" placeholder="Name, e.g. Upstairs" style="width:220px" required><button>Add</button>';$("#cv").before(f);$("#newFloor").focus();
+ f.onsubmit=async e=>{e.preventDefault();const n=$("#newFloor").value.trim();if(!n)return;if(!floors.some(x=>x.name===n))await post("floor",{name:n});f.remove();await loadFloors();$("#floor").value=n;pos=null;drawMap()}};
+$("#bPlan").onclick=()=>$("#fPlan").click();
+$("#fPlan").onchange=e=>{const f=e.target.files[0];if(!f)return;const u=URL.createObjectURL(f),i=new Image;i.onload=async()=>{const k=Math.min(1,1600/Math.max(i.width,i.height)),c=document.createElement("canvas");c.width=i.width*k;c.height=i.height*k;c.getContext("2d").drawImage(i,0,0,c.width,c.height);URL.revokeObjectURL(u);try{await post("floor",{name:$("#floor").value,image:c.toDataURL("image/jpeg",.8)});await loadFloors()}catch(x){$("#mMsg").textContent=x.message}};i.onerror=()=>{$("#mMsg").textContent="This picture could not be opened."};i.src=u;e.target.value=""};
+$("#points").onclick=async e=>{const d=e.target.dataset.del;if(d){await post("survey/delete",{id:+d});load()}};
+async function run(btn,msg,text,f){btn.disabled=true;msg.className="msg";msg.textContent=text;try{msg.textContent=await f()||""}catch(e){msg.classList.add("err");msg.textContent=e.message}btn.disabled=false;load()}
+$("#bMeasure").onclick=e=>{if(!pos&&!$("#room").value.trim()){$("#mMsg").textContent="Click your position or type a room name first.";return}
+ run(e.target,$("#mMsg"),"Measuring, please stand still…",async()=>{const p=await post("survey",{floor:$("#floor").value,room:$("#room").value,note:$("#pnote").value,x:pos?pos.x:-1,y:pos?pos.y:-1});pos=null;$("#room").value="";$("#pnote").value="";
+ return p.onCable?`Saved. LAN cable: ${p.linkMbit||"unknown"} Mbit/s, ${p.loss.toFixed(0)} % lost. Unplug the cable to measure Wi-Fi.`:p.connected?`Saved. ${p.signal} dBm, ${sigWord(p.signal)}, ${Math.max(0,p.loss).toFixed(0)} % lost.`:"Saved. The laptop had no Wi-Fi connection here."})};
+
+// --- other tabs
+function air(){
+ $("#airNote").textContent=S.scanErr||("Your own networks are marked. Tick another name if it is yours too. Last scan "+(S.apTime?time(S.apTime,1):"not done yet")+".");
+ const a=[...S.aps].sort((x,y)=>y.own-x.own||y.signal-x.signal);
+ $("#aps").innerHTML=a.length?`<table><tr><th>Ours<th>Name<th>Brand<th>Band<th>Channel<th>Width<th>Signal<th>Type<th>Security<th>Channel busy<th>Address</tr>`+a.map(x=>`<tr><td><input type="checkbox" style="width:auto" data-ssid="${esc(x.ssid)}" ${x.own?"checked":""} ${x.ssid?"":"disabled"} aria-label="${esc(x.ssid)} is ours"><td>${x.ssid?esc(x.ssid):"(hidden)"}${x.connected?" <b>in use</b>":""}<td>${esc(x.vendor)}<td>${x.band}<td>${x.channel}<td>${x.width} MHz<td>${x.signal} dBm<td>${esc(x.standard)}<td>${esc(x.security)}<td>${x.util<0?"":x.util+" %"}<td>${esc(x.bssid)}</tr>`).join("")+"</table>":"<p>No networks found yet.</p>"}
+$("#aps").onchange=async e=>{const s=e.target.dataset.ssid;if(s===undefined)return;const l=new Set(S.settings.ssids||[]);S.aps.filter(a=>a.own).forEach(a=>l.add(a.ssid));e.target.checked?l.add(s):l.delete(s);await post("settings",{ssids:[...l]});load()};
+function devs(){const w=new Set(S.series.map(s=>s.ip)),fix=new Set(S.series.filter(s=>s.kind==="router").map(s=>s.ip));
+ const dh=S.dhcp?(S.dhcp.ok?`<p><b>Hands out addresses (DHCP):</b> ${esc(S.dhcp.servers.join(", "))}${S.dhcp.servers.length>1?" (there must be only one)":""}</p>`:`<p><b>Test for a second DHCP server:</b> ${esc(S.dhcp.note)}</p>`):"";
+ $("#devs").innerHTML=dh+(S.devices.length?`<table><tr><th>Address<th>Name<th>Brand and model<th>Connected by<th>Hardware address<th>Last seen<th></tr>`+S.devices.map(d=>`<tr><td>${d.ip}<td>${esc(d.name)}<td>${esc(d.model||d.vendor)} ${esc(d.version)}<td>${esc(d.via)}<td>${esc(d.mac)}<td>${time(d.last)}<td>${fix.has(d.ip)?"Watched":`<button data-ip="${d.ip}" data-name="${esc(d.name||d.ip)}" data-rm="${w.has(d.ip)?1:""}">${w.has(d.ip)?"Stop watching":"Watch"}</button>`}</tr>`).join("")+"</table>":"<p>Searching…</p>")}
+$("#devs").onclick=async e=>{const d=e.target.dataset;if(!d.ip)return;try{await post("watch",{ip:d.ip,name:d.name,remove:!!d.rm});load()}catch(x){e.target.textContent=x.message}};
+let filled=false;
+function boxes(){
+ if(!filled&&S.net.gateway){$("#fF").ip.value=S.net.gateway;const u=S.devices.find(d=>d.vendor==="Ubiquiti");if(u){$("#fU").ip.value=u.ip;filled=true}}
+ let h="";const w=S.wan;
+ if(w)h+=`<div class="card"><h2>Internet connection</h2><p>${esc(w.status)} for ${dur(w.uptimeSec*1000)}. Line speed ${(w.downKbit/1000).toFixed(0)} down and ${(w.upKbit/1000).toFixed(0)} Mbit/s up. Address: ${esc(w.addrKind)}.</p></div>`;
+ for(const f of S.fritz)h+=`<div class="card"><h2>${esc(f.model)} (${esc(f.ip)})</h2><p class="p">FRITZ!OS ${esc(f.firmware)}, read at ${time(f.fetched)}. ${f.logTotal} log lines, newest below.${f.problems?.length?" Not readable: "+esc(f.problems.join("; ")):""}</p><pre>${esc((f.log||[]).join("\n"))}</pre></div>`;
+ const u=S.unifi;if(u)h+=`<div class="card"><h2>Ubiquiti ${esc(u.model)} (${esc(u.ip)})</h2><p class="p">Firmware ${esc(u.version)}, running for ${dur(u.uptimeSec*1000)}, LAN ${u.lanSpeed<0?"unknown":u.lanSpeed+" Mbit/s"}.</p><div class="scroll"><table><tr><th>Band<th>Channel<th>Width<th>Channel busy</tr>${(u.radios||[]).map(r=>`<tr><td>${esc(r.band)}<td>${r.channel}<td>${r.width<0?"?":r.width}<td>${r.util<0?"?":r.util+" %"}</tr>`).join("")}</table><br><table><tr><th>Device<th>Band<th>Signal</tr>${(u.clients||[]).map(c=>`<tr><td>${esc(c.name||c.mac)}<td>${esc(c.band)}<td>${c.signal} dBm</tr>`).join("")}</table></div></div>`;
+ if($("#boxOut").dataset.h!==h){$("#boxOut").dataset.h=h;$("#boxOut").innerHTML=h}}
+for(const [id,p] of [["#fF","fritz"],["#fU","unifi"]])$(id).onsubmit=e=>{e.preventDefault();const f=e.target;run(f.querySelector("button"),f.querySelector(".msg"),"Reading, this can take a minute…",async()=>{const r=await post(p,{ip:f.ip.value.trim(),user:f.user.value,pass:f.pass.value});f.pass.value="";return `Read ${r.model||"device"}. The details are below and in the report.`})};
+function qs(){if($("#qs").childElementCount)return;$("#qs").innerHTML=S.questions.map(q=>`<label>${esc(q[1])}<textarea rows="2" data-q="${q[0]}">${esc(S.settings.answers[q[0]]||"")}</textarea></label>`).join("")}
+let qt;const saveQ=()=>{clearTimeout(qt);if(!$("#qs").childElementCount)return Promise.resolve();const a={};document.querySelectorAll("[data-q]").forEach(t=>a[t.dataset.q]=t.value);return post("settings",{answers:a})};
+$("#qs").oninput=()=>{clearTimeout(qt);qt=setTimeout(saveQ,700)};
+const rep=async()=>{await saveQ();return(await fetch("/api/report")).text()};
+$("#bCopy").onclick=e=>run(e.target,$("#rMsg"),"Preparing…",async()=>{const t=await rep();try{await navigator.clipboard.writeText(t)}catch{$("#rep").hidden=false;$("#rep").textContent=t;getSelection().selectAllChildren($("#rep"));throw Error("Copying was blocked. The report is selected below: press Ctrl+C.")}return `Copied (${Math.ceil(t.length/1024)} KB). Paste it into the chat with Claude.`});
+$("#bSave").onclick=async()=>{await saveQ();location.href="/api/report?download=1"};
+$("#bShow").onclick=async()=>{const p=$("#rep");p.hidden=!p.hidden;if(!p.hidden)p.textContent=await rep();$("#bShow").textContent=p.hidden?"Show report":"Hide report"};
+let rs;$("#bReset").onclick=async e=>{if(!rs){e.target.textContent="Click again to confirm";rs=setTimeout(()=>{rs=0;e.target.textContent="Start new measurement"},4000);return}clearTimeout(rs);rs=0;await post("reset");e.target.textContent="Start new measurement";show("live");load()};
+const small=(id,p,t)=>$(id).onclick=async e=>{const b=e.target,o=b.textContent;b.disabled=true;b.textContent=t;try{await post(p)}catch{}b.disabled=false;b.textContent=o;load()};
+small("#bScan","scan","Scanning…");small("#bSweep","sweep","Searching…");
+$("#bSpeed").onclick=async e=>{const b=e.target;b.disabled=true;b.textContent="Testing…";try{await post("speed");b.textContent="Run speed test"}catch(x){b.textContent=x.message;setTimeout(()=>b.textContent="Run speed test",5000)}b.disabled=false;load()};
+$("#range").onchange=load;
+show(TABS.some(t=>t[0]===location.hash.slice(1))?location.hash.slice(1):"live");load();loadFloors();setInterval(load,3000);
+</script>
+</body>
+</html>
