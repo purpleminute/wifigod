@@ -253,7 +253,7 @@ func (a *App) report() string {
 	}
 
 	p("\n## Devices in the network")
-	p("| Address | Name | Hardware | Brand/model | Firmware | Connected by | Radio, signal and speed | Last seen |\n|---|---|---|---|---|---|---|---|")
+	p("| Address | Name | Hardware | Brand/model | Firmware | Connected by | Radio, signal and speed (low when idle) | Last seen |\n|---|---|---|---|---|---|---|---|")
 	var ips []string
 	for ip := range d.Devices {
 		ips = append(ips, ip)

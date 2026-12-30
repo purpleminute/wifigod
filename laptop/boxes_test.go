@@ -157,12 +157,52 @@ func TestFollow(t *testing.T) {
 	}
 }
 
-func TestWLANList(t *testing.T) {
-	l, ok := parseWLANList([]byte(`<?xml version="1.0"?><List><TotalAssociations>1</TotalAssociations><Item><AssociatedDeviceIndex>1</AssociatedDeviceIndex><AssociatedDeviceMACAddress>02:C0:4B:00:00:01</AssociatedDeviceMACAddress><AssociatedDeviceIPAddress>192.168.178.65</AssociatedDeviceIPAddress><X_AVM-DE_Speed>866</X_AVM-DE_Speed><X_AVM-DE_SignalStrength>55</X_AVM-DE_SignalStrength><AssociatedDeviceChannel>36</AssociatedDeviceChannel></Item></List>`), "", "36")
-	if !ok || len(l) != 1 || l[0].MAC != "02:c0:4b:00:00:01" || l[0].Signal != 55 || l[0].Band != "5 GHz" || l[0].Mbit != 866 {
-		t.Fatal(l, ok)
+// A real box named all devices for each of its radios. That must not turn into band changes.
+func TestBands(t *testing.T) {
+	c := func(m, b string) WifiClient { return WifiClient{MAC: "02:c0:4b:00:00:0" + m, Band: b, Signal: 80} }
+	l := settleBands([]WifiClient{c("1", "2.4 GHz"), c("2", "2.4 GHz"), c("1", "5 GHz"), c("3", "5 GHz")})
+	if len(l) != 3 || l[0].Band != "band unknown" || l[1].Band != "2.4 GHz" || l[2].Band != "5 GHz" {
+		t.Fatalf("%+v", l)
 	}
-	if _, ok := parseWLANList([]byte("<html><p>login"), "", ""); ok {
-		t.Fatal("a login page is not a list")
+	a := newApp(demoPlat{}, "")
+	for i, b := range []string{"2.4 GHz", "band unknown", "2.4 GHz", "5 GHz"} {
+		a.seenOn("Box", "%", []WifiClient{c("1", b)}, int64(1000+60000*i))
+	}
+	if x := a.troubles(nil); len(x) != 1 || x[0].Moves != 1 {
+		t.Fatalf("%+v", x[0])
+	}
+}
+
+// What 1.3 saved about bands is wrong and must not come back.
+func TestOldStays(t *testing.T) {
+	dir := t.TempDir()
+	a := newApp(demoPlat{}, dir)
+	a.d.Stays, a.d.StaysV = []Stay{{MAC: "x"}}, 0
+	a.save()
+	if b := newApp(demoPlat{}, dir); len(b.d.Stays) != 0 || b.d.StaysV != 1 {
+		t.Fatal(b.d.Stays)
+	}
+	a.d.StaysV = 1
+	a.save()
+	if b := newApp(demoPlat{}, dir); len(b.d.Stays) != 1 {
+		t.Fatal("good data lost")
+	}
+}
+
+func TestClings(t *testing.T) {
+	a := newApp(demoPlat{}, "")
+	a.d.Settings.SSIDs = []string{"Home"}
+	a.link = Link{Present: true, Connected: true, SSID: "Home", BSSID: "02:00:00:00:00:01", Signal: -70}
+	clings := func(other string) bool {
+		a.d.APs = []AP{{SSID: "Home", BSSID: other, Own: true, Signal: -50, Band: "2.4 GHz", Channel: 6}}
+		for _, f := range a.diagnose() {
+			if strings.Contains(f.Title, "clings") {
+				return true
+			}
+		}
+		return false
+	}
+	if clings("02:00:00:00:00:02") || !clings("02:77:00:00:00:02") {
+		t.Fatal("only another box counts")
 	}
 }

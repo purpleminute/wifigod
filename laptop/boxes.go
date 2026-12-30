@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"encoding/xml"
 	"errors"
 	"fmt"
 	"regexp"
@@ -482,10 +481,12 @@ func (a *App) troubles(ev []BoxEvent) []*DeviceTrouble {
 		case "join", "rejoin":
 			x.Joins += e.N
 			x.JoinAt[at] += e.N
-			if x.lastBox != "" && x.lastBox != at {
-				x.Moves++
+			if e.Band != "" { // without a band this line cannot tell a move
+				if x.lastBox != "" && x.lastBox != at {
+					x.Moves++
+				}
+				x.lastBox = at
 			}
-			x.lastBox = at
 		case "fail":
 			x.Fails += e.N
 			x.FailAt[at] += e.N
@@ -508,10 +509,12 @@ func (a *App) troubles(ev []BoxEvent) []*DeviceTrouble {
 	for _, s := range stays {
 		x := get(s.MAC, s.Name, s.IP)
 		at := s.Box + " " + s.Band
-		if p := prev[s.MAC]; p != "" && p != at {
-			moves[s.MAC]++
+		if s.Band != "band unknown" {
+			if p := prev[s.MAC]; p != "" && p != at {
+				moves[s.MAC]++
+			}
+			prev[s.MAC] = at
 		}
-		prev[s.MAC] = at
 		if q := quality(s.Min, s.Unit); q < x.worst {
 			x.worst, x.Worst = q, fmt.Sprintf("%d %s at %s", s.Min, s.Unit, at)
 		}
@@ -593,31 +596,6 @@ func massDrops(ev []BoxEvent) (out []Mass) {
 }
 
 // --- reading the boxes
-
-type wlanListXML struct {
-	Item []struct {
-		MAC     string `xml:"AssociatedDeviceMACAddress"`
-		IP      string `xml:"AssociatedDeviceIPAddress"`
-		Channel string `xml:"AssociatedDeviceChannel"`
-		Speed   string `xml:"X_AVM-DE_Speed"`
-		Signal  string `xml:"X_AVM-DE_SignalStrength"`
-		Width   string `xml:"X_AVM-DE_ChannelWidth"`
-	} `xml:"Item"`
-}
-
-func parseWLANList(b []byte, band, channel string) (out []WifiClient, ok bool) {
-	var l wlanListXML
-	if xml.Unmarshal(b, &l) != nil {
-		return nil, false
-	}
-	for _, i := range l.Item {
-		if i.MAC == "" {
-			continue
-		}
-		out = append(out, WifiClient{MAC: strings.ToLower(i.MAC), IP: i.IP, Band: fritzBand(band, nz(i.Channel, channel)), Signal: int(atoi64(i.Signal)), Mbit: int(atoi64(i.Speed)), Width: int(atoi64(i.Width))})
-	}
-	return out, true
-}
 
 // refresh reads only what changes from minute to minute.
 func (f *FritzClient) refresh(ctx context.Context, old FritzInfo) (*FritzInfo, error) {

@@ -149,6 +149,7 @@ type Data struct {
 	Missed    map[string]int     `json:"missed"` // scans in a row without it, while the same box's other band was strong
 	Polls     map[string]*Poll   `json:"polls"`
 	Stays     []Stay             `json:"stays"`
+	StaysV    int                `json:"staysV"` // 0 = written by 1.3, which got the bands wrong
 	Survey    []SurveyPoint      `json:"survey"`
 	Floors    []Floor            `json:"floors"`
 	Speed     []SpeedResult      `json:"speed"`
@@ -188,7 +189,7 @@ type App struct {
 }
 
 func newData() Data {
-	return Data{Started: time.Now().UnixMilli(), Devices: map[string]*Device{}, Seen: map[string]AP{},
+	return Data{StaysV: 1, Started: time.Now().UnixMilli(), Devices: map[string]*Device{}, Seen: map[string]AP{},
 		Floors:   []Floor{{Name: "Ground floor"}},
 		Settings: Settings{Answers: map[string]string{}},
 		Targets: []*Target{{ID: "router", Name: "Router", Kind: "router"},
@@ -213,6 +214,12 @@ func newApp(p Platform, dir string) *App {
 				}
 				for _, p := range d.Polls { // the passwords were never saved
 					p.Active = false
+				}
+				if d.StaysV == 0 {
+					d.Stays, d.StaysV = nil, 1
+					for _, f := range d.Fritz {
+						f.Clients = nil // read again at the next login
+					}
 				}
 				a.d = d
 				a.addEvent(Event{Start: now, End: now, Kind: "start", Text: "Wi-Fi Doctor was started again. Nothing was measured since the last entry before this"})

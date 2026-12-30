@@ -385,28 +385,8 @@ func (f *FritzClient) readWLAN(ctx context.Context, info *FritzInfo, miss func(s
 		}
 		w := FritzWLAN{Service: i, Enabled: m["NewEnable"] == "1", SSID: m["NewSSID"], Channel: m["NewChannel"],
 			Standard: m["NewStandard"], Encryption: m["NewBeaconType"], Band: m["NewX_AVM-DE_FrequencyBand"]}
-		listed := false
-		if p, err := f.call(ctx, s, "X_AVM-DE_GetWLANDeviceListPath"); err == nil { // all devices in one go, newer FRITZ!OS only
-			if b, err := f.getPath(ctx, p["NewX_AVM-DE_WLANDeviceListPath"]); err == nil {
-				var l []WifiClient
-				if l, listed = parseWLANList(b, w.Band, w.Channel); listed {
-					for _, c := range l {
-						dup := false
-						for _, o := range info.Clients { // in case a version lists every radio's devices each time
-							dup = dup || o.MAC == c.MAC && o.Band == c.Band
-						}
-						if !dup {
-							info.Clients = append(info.Clients, c)
-							w.Clients++
-						}
-					}
-				}
-			}
-		}
-		if listed {
-			info.WLAN = append(info.WLAN, w)
-			continue
-		}
+		// One question per device. The box also offers a complete list, but a real one answered
+		// with the devices of all radios for each radio, which put every device on every band.
 		if a, err := f.call(ctx, s, "GetTotalAssociations"); err == nil {
 			w.Clients = int(atoi64(a["NewTotalAssociations"]))
 			for k := 0; k < min(w.Clients, 64); k++ {
@@ -420,6 +400,23 @@ func (f *FritzClient) readWLAN(ctx context.Context, info *FritzInfo, miss func(s
 		}
 		info.WLAN = append(info.WLAN, w)
 	}
+	info.Clients = settleBands(info.Clients)
+}
+
+// settleBands: a device named on several bands at once has no certain band.
+func settleBands(l []WifiClient) (out []WifiClient) {
+	at := map[string]int{}
+	for _, c := range l {
+		if i, ok := at[c.MAC]; ok && c.MAC != "" {
+			if out[i].Band != c.Band {
+				out[i].Band = "band unknown"
+			}
+			continue
+		}
+		at[c.MAC] = len(out)
+		out = append(out, c)
+	}
+	return
 }
 
 // defaultUser finds the user name FRITZ!OS made up for boxes that only ask for a password.

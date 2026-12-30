@@ -365,7 +365,7 @@ func (a *App) diagnose() []Finding {
 	// --- connection of this laptop
 	if a.link.Connected && a.link.Signal < 0 {
 		for _, p := range d.APs {
-			if p.Own && p.SSID == a.link.SSID && p.BSSID != a.link.BSSID && p.Signal >= a.link.Signal+12 && p.Signal > -72 {
+			if p.Own && p.SSID == a.link.SSID && !sameBox(p.BSSID, a.link.BSSID) && p.Signal >= a.link.Signal+12 && p.Signal > -72 {
 				add("warning", "The laptop clings to a far access point", fmt.Sprintf("It is on %s at %d dBm, while %s reaches %d dBm here.", a.apLabel(a.link.BSSID), a.link.Signal, apName(p), p.Signal),
 					"Phones do the same. Lower the transmit power so the coverage overlaps less, and use the same name, password and security everywhere.")
 				break
