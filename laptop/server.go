@@ -351,6 +351,7 @@ func (a *App) state(mins int) map[string]any {
 	sortIPs(ips)
 	for _, ip := range ips {
 		x := *d.Devices[ip]
+		x.Radio = a.radioOf(&x)
 		if a.behindRouter(&x) {
 			x.Vendor, x.Via = "", "Answered by the router, probably a VPN client"
 		}

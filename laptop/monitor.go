@@ -32,6 +32,20 @@ type Target struct {
 	streak int
 }
 
+// Spike is a slow answer of the router and what the radio was doing then.
+type Spike struct {
+	T       int64   `json:"t"`
+	Ms      float32 `json:"ms"`
+	Signal  int     `json:"signal"`
+	Band    string  `json:"band"`
+	Channel int     `json:"channel"`
+	BSSID   string  `json:"bssid"`
+	Scan    bool    `json:"scan"`
+	Roam    bool    `json:"roam"`
+}
+
+const spikeMs = 50
+
 type Failure struct {
 	T   int64  `json:"t"`
 	Err string `json:"err"`
@@ -56,6 +70,7 @@ type Device struct {
 	First   int64    `json:"first"`
 	Last    int64    `json:"last"`
 	OldMACs []string `json:"oldMacs,omitempty"`
+	Radio   string   `json:"radio,omitempty"` // only filled for the page
 }
 
 type SurveyNet struct {
@@ -128,6 +143,7 @@ type Data struct {
 	UniFi     *UniFiInfo         `json:"unifi"`
 	DHCP      *DHCPResult        `json:"dhcp"`
 	WifiLog   []string           `json:"wifiLog"`
+	Spikes    []Spike            `json:"spikes"`
 	Scans     int                `json:"scans"`
 	SeenN     map[string]int     `json:"seenN"`  // in how many scans each own radio was heard
 	Missed    map[string]int     `json:"missed"` // scans in a row without it, while the same box's other band was strong
@@ -161,7 +177,9 @@ type App struct {
 	dir       string
 	scanMu    sync.Mutex // one Wi-Fi scan at a time
 	sweepMu   sync.Mutex
-	busy      atomic.Bool // a speed test is running
+	busy      atomic.Bool  // a speed test is running
+	scanning  atomic.Int64 // end of the latest scan in ms, MaxInt64 while one runs
+	lastRoam  int64
 }
 
 func newData() Data {
@@ -189,6 +207,7 @@ func newApp(p Platform, dir string) *App {
 					}
 				}
 				a.d = d
+				a.addEvent(Event{Start: now, End: now, Kind: "start", Text: "Wi-Fi Doctor was started again. Nothing was measured since the last entry before this"})
 			}
 		}
 	}
@@ -393,6 +412,14 @@ func (a *App) record(now time.Time, res []float32, link Link, linkUnknown bool) 
 		switch t.Kind {
 		case "router":
 			routerBad = t.streak >= failAfter
+			if v > spikeMs && len(d.Spikes) < 5000 {
+				sp := Spike{T: ms, Ms: v, Scan: ms-a.scanning.Load() < 3000}
+				if a.net.OnWifi {
+					sp.Signal, sp.Band, sp.Channel, sp.BSSID = link.Signal, link.Band, link.Channel, link.BSSID
+					sp.Roam = ms-a.lastRoam < 5000 || a.link.BSSID != "" && a.link.BSSID != link.BSSID
+				}
+				d.Spikes = append(d.Spikes, sp)
+			}
 		case "internet":
 			inetN++
 			if t.streak >= failAfter {
@@ -410,6 +437,7 @@ func (a *App) record(now time.Time, res []float32, link Link, linkUnknown bool) 
 	prev := a.link
 	a.link = link
 	if prev.Connected && link.Connected && prev.BSSID != "" && link.BSSID != "" && prev.BSSID != link.BSSID {
+		a.lastRoam = ms
 		a.addEvent(Event{Start: ms, End: ms, Kind: "roam", Text: fmt.Sprintf("Laptop switched from %s (%d dBm) to %s (%d dBm)", a.apLabel(prev.BSSID), prev.Signal, a.apLabel(link.BSSID), link.Signal)})
 	}
 
@@ -604,8 +632,8 @@ func (a *App) readWifiLog() {
 		since = d
 	}
 	l := a.plat.WifiLog(since.Add(-time.Hour)) // the hour before helps too
-	if len(l) > 300 {
-		l = l[len(l)-300:]
+	if len(l) > 3000 {
+		l = l[len(l)-3000:]
 	}
 	if len(l) > 0 {
 		a.mu.Lock()
@@ -646,7 +674,13 @@ func (a *App) scan(trigger bool) ([]AP, error) {
 }
 
 func (a *App) scanLocked(trigger bool, age time.Duration) ([]AP, error) {
+	if trigger {
+		a.scanning.Store(math.MaxInt64)
+	}
 	aps, err := a.plat.WifiScan(trigger, age)
+	if trigger {
+		a.scanning.Store(time.Now().UnixMilli())
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if err != nil {

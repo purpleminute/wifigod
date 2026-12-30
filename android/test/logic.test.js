@@ -10,7 +10,7 @@ S.room="Office";const t0=t+1;L.ingest(S,{samples:run(5,U5,5500,-80,3),scan:{t:t+
 const p=L.survey(S,t0,"");A.equal(p.rssi,-80);A.equal(p.nets.length,3);
 L.ingest(S,{joins:[{t,round:1,result:"no address",bssid:U5,freq:5500,rssi:-70,radioMs:400,readyMs:-1,answerMs:-1},{t,round:2,result:"ok",bssid:F5,freq:5180,rssi:-50,radioMs:400,readyMs:900,answerMs:950}]});
 const f=L.findings(S).map(x=>x.t).join("\n");for(const w of ["1 of 2 joins failed","do not use the same security","suspiciously weak","clings","Weak signal"])A(f.includes(w),w+"\n"+f);
-const r=L.report(S);for(const bad of ["SecretNeighbour","84.1.2.3","2001:db8","5054","172.99",U5])A(!r.includes(bad),bad);for(const w of ["f4:92:bf:..:..:11","no address","Test / phone","192.168.178.1"])A(r.includes(w),w);
+const r=L.report(S);for(const bad of ["SecretNeighbour","84.1.2.3","2001:db8","5054","172.99",U5])A(!r.includes(bad),bad);for(const w of ["f4:92:bf:..:..:11","no address","Test / phone","Done: join test, 2 rounds","short, rare drops","192.168.178.1"])A(r.includes(w),w);
 A.equal(L.vendor("f6:92:bf:00:00:10"),"Ubiquiti");A.deepEqual(L.chan(5955),[1,"6 GHz"]);
 S.last.t-=60000;L.addSample(S,s(U5,5500,-60,3));A(S.events.some(e=>e.kind==="gap"));
 for(let i=0;i<44000;i++)L.addSample(S,s(U5,5500,-60,3));A(S.samples.length<=43200);

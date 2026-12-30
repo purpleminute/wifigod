@@ -140,7 +140,7 @@ function render(){
  const nh=n.map(x=>`<div class="note">${x}</div>`).join("");if($("#notes").dataset.h!==nh){$("#notes").dataset.h=nh;$("#notes").innerHTML=nh;const b=$("#bLoc");if(b)b.onclick=()=>post("location").catch(()=>{})}
  const on=document.querySelector("section.on")?.id;
  if(on==="live")live();
- if(on==="find")$("#findings").innerHTML=S.findings.length?S.findings.map(f=>`<div class="find">${icon(f.level)}<div><h3>${esc(f.title)}</h3><p>${esc(f.evidence)}</p><p><b>What to do:</b> ${esc(f.fix)}</p></div></div>`).join(""):"<p>Nothing measured yet.</p>";
+ if(on==="find")$("#findings").innerHTML=S.findings.length?S.findings.map(f=>`<div class="find">${icon(f.level)}<div><h3>${esc(f.title)}</h3><p>${esc(f.evidence)}</p><p><b>What to do:</b> ${esc(f.fix)}</p><p class="p" style="margin:2px 0">${esc({measured:"Measured",likely:"Likely",hint:"Only a hint"}[f.sure])}.${f.else?" Could also be: "+esc(f.else)+".":""}</p></div></div>`).join(""):"<p>Nothing measured yet.</p>";
  if(on==="map")mapTab();
  if(on==="air")air();if(on==="dev")devs();if(on==="boxes")boxes();if(on==="report")qs();
 }
@@ -235,7 +235,7 @@ function air(){
 $("#aps").onchange=async e=>{const s=e.target.dataset.ssid;if(s===undefined)return;const l=new Set(S.settings.ssids||[]);S.aps.filter(a=>a.own).forEach(a=>l.add(a.ssid));e.target.checked?l.add(s):l.delete(s);await post("settings",{ssids:[...l]});load()};
 function devs(){const w=new Set(S.series.map(s=>s.ip)),fix=new Set(S.series.filter(s=>s.kind==="router").map(s=>s.ip));
  const dh=S.dhcp?(S.dhcp.ok?`<p><b>Hands out addresses (DHCP):</b> ${esc(S.dhcp.servers.join(", "))}${S.dhcp.servers.length>1?" (there must be only one)":""}</p>`:`<p><b>Test for a second DHCP server:</b> ${esc(S.dhcp.note)}</p>`):"";
- $("#devs").innerHTML=dh+(S.devices.length?`<table><tr><th>Address<th>Name<th>Brand and model<th>Connected by<th>Hardware address<th>Last seen<th></tr>`+S.devices.map(d=>`<tr><td>${d.ip}<td>${esc(d.name)}<td>${esc(d.model||d.vendor)} ${esc(d.version)}<td>${esc(d.via)}<td>${esc(d.mac)}<td>${time(d.last)}<td>${fix.has(d.ip)?"Watched":`<button data-ip="${d.ip}" data-name="${esc(d.name||d.ip)}" data-rm="${w.has(d.ip)?1:""}">${w.has(d.ip)?"Stop watching":"Watch"}</button>`}</tr>`).join("")+"</table>":"<p>Searching…</p>")}
+ $("#devs").innerHTML=dh+(S.devices.length?`<table><tr><th>Address<th>Name<th>Brand and model<th>Connected by<th>Hardware address<th>Last seen<th></tr>`+S.devices.map(d=>`<tr><td>${d.ip}<td>${esc(d.name)}<td>${esc(d.model||d.vendor)} ${esc(d.version)}<td>${esc(d.radio||d.via)}<td>${esc(d.mac)}<td>${time(d.last)}<td>${fix.has(d.ip)?"Watched":`<button data-ip="${d.ip}" data-name="${esc(d.name||d.ip)}" data-rm="${w.has(d.ip)?1:""}">${w.has(d.ip)?"Stop watching":"Watch"}</button>`}</tr>`).join("")+"</table>":"<p>Searching…</p>")}
 $("#devs").onclick=async e=>{const d=e.target.dataset;if(!d.ip)return;try{await post("watch",{ip:d.ip,name:d.name,remove:!!d.rm});load()}catch(x){e.target.textContent=x.message}};
 let filled=false;
 function boxes(){
@@ -250,7 +250,7 @@ function qs(){if($("#qs").childElementCount)return;$("#qs").innerHTML=S.question
 let qt;const saveQ=()=>{clearTimeout(qt);if(!$("#qs").childElementCount)return Promise.resolve();const a={};document.querySelectorAll("[data-q]").forEach(t=>a[t.dataset.q]=t.value);return post("settings",{answers:a})};
 $("#qs").oninput=()=>{clearTimeout(qt);qt=setTimeout(saveQ,700)};
 const rep=async()=>{await saveQ();return(await fetch("/api/report")).text()};
-$("#bCopy").onclick=e=>run(e.target,$("#rMsg"),"Preparing…",async()=>{const t=await rep();try{await navigator.clipboard.writeText(t)}catch{$("#rep").hidden=false;$("#rep").textContent=t;getSelection().selectAllChildren($("#rep"));throw Error("Copying was blocked. The report is selected below: press Ctrl+C.")}return `Copied (${Math.ceil(t.length/1024)} KB). Paste it into the chat with Claude.`});
+$("#bCopy").onclick=e=>run(e.target,$("#rMsg"),"Preparing…",async()=>{const t=await rep();try{await navigator.clipboard.writeText(t)}catch{$("#rep").hidden=false;$("#rep").textContent=t;getSelection().selectAllChildren($("#rep"));throw Error("Copying was blocked. The report is selected below: press Ctrl+C.")}const e=![...document.querySelectorAll("[data-q]")].some(q=>q.value.trim());return `Copied (${Math.ceil(t.length/1024)} KB). Paste it into the chat with Claude.${e?" The questions above are still empty. Two or three answers make the analysis much better.":""}`});
 $("#bSave").onclick=async()=>{await saveQ();location.href="/api/report?download=1"};
 $("#bShow").onclick=async()=>{const p=$("#rep");p.hidden=!p.hidden;if(!p.hidden)p.textContent=await rep();$("#bShow").textContent=p.hidden?"Show report":"Hide report"};
 let rs;$("#bReset").onclick=async e=>{if(!rs){e.target.textContent="Click again to confirm";rs=setTimeout(()=>{rs=0;e.target.textContent="Start new measurement"},4000);return}clearTimeout(rs);rs=0;await post("reset");e.target.textContent="Start new measurement";show("live");load()};

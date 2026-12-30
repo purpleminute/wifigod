@@ -111,7 +111,11 @@ func fakeFritz(t *testing.T) (*FritzClient, func()) {
 		case strings.HasSuffix(a, "GetDeviceLog"):
 			x = "<NewDeviceLog>31.12.26 10:00:01 DSL antwortet nicht (Keine DSL-Synchronisierung).\n31.12.26 09:00:01 Internetrufnummer 4930123456 wurde registriert.\n31.12.26 08:00:00 WLAN-Anmeldung ist gescheitert : Autorisierung fehlgeschlagen. MAC-Adresse: 02:11:22:33:44:55.</NewDeviceLog>"
 		case strings.HasSuffix(a, "WLANConfiguration:1#GetInfo"):
-			x = "<NewEnable>1</NewEnable><NewChannel>6</NewChannel><NewSSID>A &amp; B</NewSSID><NewBeaconType>11i</NewBeaconType>"
+			x = "<NewEnable>1</NewEnable><NewX_AVM-DE_FrequencyBand>2400</NewX_AVM-DE_FrequencyBand><NewChannel>6</NewChannel><NewSSID>A &amp; B</NewSSID><NewBeaconType>11i</NewBeaconType>"
+		case strings.HasSuffix(a, "GetTotalAssociations"):
+			x = "<NewTotalAssociations>1</NewTotalAssociations>"
+		case strings.HasSuffix(a, "GetGenericAssociatedDeviceInfo"):
+			x = "<NewAssociatedDeviceMACAddress>02:11:22:33:44:55</NewAssociatedDeviceMACAddress><NewX_AVM-DE_Speed>130</NewX_AVM-DE_Speed><NewX_AVM-DE_SignalStrength>64</NewX_AVM-DE_SignalStrength>"
 		default:
 			w.WriteHeader(500)
 			fmt.Fprint(w, "<errorDescription>Invalid Action</errorDescription>")
@@ -143,6 +147,11 @@ func TestFritz(t *testing.T) {
 	m, err = f.call(ctx, "WLANConfiguration:1", "GetInfo")
 	if err != nil || m["NewSSID"] != "A & B" {
 		t.Fatal(m, err)
+	}
+	in := &FritzInfo{}
+	f.readWLAN(ctx, in, func(string, error) {})
+	if len(in.Clients) != 1 || in.Clients[0].Mbit != 130 || in.Clients[0].Signal != 64 || in.Clients[0].Band != "2.4 GHz" {
+		t.Fatalf("%+v", in)
 	}
 	f.Pass = "wrong"
 	if _, err = f.call(ctx, "DeviceInfo:1", "GetInfo"); err != errFritzAuth {
@@ -435,7 +444,7 @@ func TestHealthyHomeRaisesNoAlarm(t *testing.T) {
 			t.Error("report contains", bad)
 		}
 	}
-	for _, want := range []string{"[public IPv6]", "[local IPv6]", "NOT READ: nobody has logged in", "answered by the router itself", "10:10:00"} {
+	for _, want := range []string{"[public IPv6]", "[local IPv6]", "NOT READ: nobody has logged in", "answered by the router itself", "NOT DONE: router log", "less than an hour"} {
 		if !strings.Contains(r, want) {
 			t.Error("report lacks", want)
 		}
@@ -463,5 +472,87 @@ func TestSecurityGap(t *testing.T) {
 		if g := securityGap(l); g != want {
 			t.Errorf("want %q got %q", want, g)
 		}
+	}
+}
+
+func TestJoins(t *testing.T) {
+	at := func(s string) string { return "2026-01-01T10:" + s + "+0100 pc " }
+	const x = "b4:fc:7d:00:00:20"
+	good := []string{
+		at("00:00.000000") + "wpa_supplicant[2]: wlan0: SME: Trying to authenticate with " + x + " (SSID='Home' freq=5260 MHz)",
+		at("00:00.010000") + "kernel: wlan0: authenticate with " + x + " (local address=02:00:00:00:00:09)",
+		at("00:00.030000") + "kernel: wlan0: authenticated",
+		at("00:00.040000") + "kernel: wlan0: associate with " + x + " (try 1/3)",
+		at("00:00.060000") + "kernel: wlan0: associated",
+		at("00:00.150000") + "wpa_supplicant[2]: wlan0: CTRL-EVENT-CONNECTED - Connection to " + x + " completed [id=0 id_str=]",
+		at("00:00.200000") + "NetworkManager[1]: <info>  [17.1] dhcp4 (wlan0): activation: beginning transaction (timeout in 45 seconds)",
+		at("00:00.400000") + "NetworkManager[1]: <info>  [17.2] dhcp4 (wlan0): state changed new lease, address=192.168.178.57",
+		at("05:00.000000") + "kernel: wlan0: deauthenticating from " + x + " by local choice (Reason: 3=DEAUTH_LEAVING)",
+		at("05:00.010000") + "wpa_supplicant[2]: wlan0: CTRL-EVENT-DISCONNECTED bssid=" + x + " reason=3 locally_generated=1",
+		at("05:04.000000") + "NetworkManager[9]: <info>  [17.3] device (wlan0): supplicant interface state: disconnected -> authenticating",
+	}
+	bad := []string{
+		at("10:00.000000") + "wpa_supplicant[2]: wlan0: SME: Trying to authenticate with " + x + " (SSID='Home' freq=5260 MHz)",
+		at("10:00.030000") + "kernel: wlan0: authenticated",
+		at("10:00.060000") + "kernel: wlan0: associated",
+		at("10:04.000000") + "wpa_supplicant[2]: wlan0: WPA: 4-Way Handshake failed - pre-shared key may be incorrect",
+		at("10:04.100000") + "kernel: wlan0: deauthenticated from " + x + " (Reason: 15=4WAY_HANDSHAKE_TIMEOUT)",
+		at("20:00.000000") + "wpa_supplicant[2]: wlan0: SME: Trying to authenticate with 02:11:11:11:11:11 (SSID='OfficeSecret' freq=2412 MHz)",
+		at("20:01.000000") + "kernel: wlan0: authentication with 02:11:11:11:11:11 timed out",
+		at("30:00.000000") + "kernel: PM: suspend entry (s2idle)",
+	}
+	own := func(s string) bool { return s == "Home" }
+	j, m := parseJoins(append(append([]string{}, good...), bad...), own)
+	if len(j) != 3 || len(m) != 2 {
+		t.Fatalf("%+v %+v", j, m)
+	}
+	if g := j[0]; g.Result != "ok" || g.Auth != 30 || g.Assoc != 60 || g.Keys != 150 || g.DHCP != 400 || g.Freq != 5260 || !strings.Contains(g.EndWhy, "by itself (reason 3=DEAUTH_LEAVING)") {
+		t.Errorf("%+v", g)
+	}
+	if b := j[1]; b.Result != "failed at the password handshake" || !strings.Contains(b.EndWhy, "thrown off by the box (reason 15") {
+		t.Errorf("%+v", b)
+	}
+	if b := j[2]; b.Result != "failed at authentication" || b.Own {
+		t.Errorf("%+v", b)
+	}
+	a := newApp(demoPlat{}, "")
+	a.d.Settings.SSIDs = []string{"Home"}
+	a.d.WifiLog = good
+	if r := a.report(); !strings.Contains(r, "raw log lines are left out") || strings.Contains(r, "```") {
+		t.Error("a good join needs no raw lines")
+	}
+	a.d.WifiLog = append(append([]string{}, good...), bad...)
+	r := a.report()
+	if strings.Contains(r, "OfficeSecret") || strings.Contains(r, "02:11:11:11") || !strings.Contains(r, "4-Way Handshake failed") || strings.Contains(r, "try 1/3") {
+		t.Error(r)
+	}
+	// second-resolution log of older systems
+	if j, _ := parseJoins([]string{"2026-01-01T10:00:00+0100 pc kernel: wlan0: authenticate with " + x, "2026-01-01T10:00:01+0100 pc kernel: wlan0: authenticated"}, own); len(j) != 1 || j[0].Auth != 1000 {
+		t.Errorf("%+v", j)
+	}
+}
+
+func TestSpikesAndClients(t *testing.T) {
+	a := newApp(demoPlat{}, "")
+	a.net = NetInfo{Gateway: "192.168.178.1", OnWifi: true}
+	l := Link{Present: true, Connected: true, SSID: "H", BSSID: "b4:fc:7d:00:00:20", Signal: -60, Band: "5 GHz", Channel: 52}
+	now := time.Now()
+	now = feed(a, now, 3, []float32{3, 14, 14}, l)
+	now = feed(a, now, 1, []float32{116, 120, 120}, l)
+	a.scanning.Store(now.UnixMilli())
+	feed(a, now, 1, []float32{80, 90, 90}, l)
+	if s := a.d.Spikes; len(s) != 2 || s[0].Scan || !s[1].Scan || s[0].Signal != -60 {
+		t.Fatalf("%+v", s)
+	}
+	a.d.Fritz = []*FritzInfo{{Model: "FRITZ!Box 7590", IP: "192.168.178.1", Clients: []WifiClient{{MAC: "02:00:00:00:00:07", Band: "5 GHz", Signal: 71, Mbit: 520}}}}
+	a.d.Devices["192.168.178.30"] = &Device{IP: "192.168.178.30", MAC: "02:00:00:00:00:07", Name: "tv"}
+	r := a.report()
+	for _, w := range []string{"116 ms, 5 GHz ch 52", "own Wi-Fi scans: 1 (harmless)", "FRITZ!Box 7590 5 GHz, signal 71 %, 520 Mbit/s", "Done: router log"} {
+		if !strings.Contains(r, w) {
+			t.Error("report lacks", w)
+		}
+	}
+	if fritzBand("2400", "6") != "2.4 GHz" || fritzBand("", "52") != "5 GHz" {
+		t.Error("band")
 	}
 }

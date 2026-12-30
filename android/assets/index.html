@@ -28,7 +28,7 @@ svg{width:100%;display:block}pre{white-space:pre-wrap;overflow-wrap:anywhere;fon
 "use strict";
 const $=s=>document.querySelector(s),esc=s=>String(s??"").replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
 let S=fresh(),st={},measuring=false;
-try{const x=JSON.parse(Phone.load());if(x&&x.v===1)S={...fresh(),...x,last:null,open:null,bad:0}}catch(e){}
+try{const x=JSON.parse(Phone.load());if(x&&x.v===1)S={...fresh(),...x,last:null,open:null,bad:0};if(S.samples.length)note(S,Date.now(),"start","App started again. Nothing was measured since the last entry before this")}catch(e){}
 window.saveNow=()=>Phone.save(JSON.stringify(S));
 const TABS=[["live","Live"],["rooms","Rooms"],["join","Join test"],["nets","Networks"],["rep","Report"]];let tab="live";
 $("#nav").innerHTML=TABS.map(t=>`<button data-t="${t[0]}">${t[1]}</button>`).join("");

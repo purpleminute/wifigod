@@ -423,19 +423,22 @@ func multicastCount(iface string) (uint64, bool) {
 	return v, err == nil
 }
 
-var wifiLogLine = regexp.MustCompile(`(?i)deauth|disassoc|authenticat|associat|CTRL-EVENT-(DISCONNECTED|CONNECTED|ASSOC-REJECT|AUTH-REJECT|SSID-TEMP-DISABLED|REGDOM|BEACON-LOSS)|4-way|handshake|connection to .* lost|dhcp4.*(timeout|timed out|fail|expire)|no-secrets|supplicant-timeout|ip-config-unavailable|activation: failed|roam`)
+var wifiLogLine = regexp.MustCompile(`(?i)deauth|disassoc|authenticat|associat|CTRL-EVENT-(DISCONNECTED|CONNECTED|ASSOC-REJECT|AUTH-REJECT|SSID-TEMP-DISABLED|REGDOM|BEACON-LOSS)|4-way|handshake|connection to .* lost|PM: suspend (entry|exit)|dhcp4.*(state changed|address=|timeout|timed out|fail|expire)|no-secrets|supplicant-timeout|ip-config-unavailable|activation: failed|roam`)
 
 func (linuxPlat) WifiLog(since time.Time) []string {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	o, err := exec.CommandContext(ctx, "journalctl", "-q", "--no-pager", "-o", "short-iso", "--since", since.Format("2006-01-02 15:04:05"),
-		"-n", "20000", "-t", "kernel", "-t", "wpa_supplicant", "-t", "iwd", "-t", "NetworkManager").Output()
-	if err != nil {
-		return nil
+	var o []byte
+	for _, f := range []string{"short-iso-precise", "short-iso"} { // the first needs a newer systemd
+		var err error
+		if o, err = exec.CommandContext(ctx, "journalctl", "-q", "--no-pager", "-o", f, "--since", since.Format("2006-01-02 15:04:05"),
+			"-n", "20000", "-t", "kernel", "-t", "wpa_supplicant", "-t", "iwd", "-t", "NetworkManager").Output(); err == nil {
+			break
+		}
 	}
 	var out []string
 	for _, l := range strings.Split(string(o), "\n") {
-		if wifiLogLine.MatchString(l) {
+		if wifiLogLine.MatchString(l) && !strings.Contains(l, "p2p-dev-") {
 			out = append(out, l)
 		}
 	}

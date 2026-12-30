@@ -14,6 +14,8 @@ type Finding struct {
 	Title    string `json:"title"`
 	Evidence string `json:"evidence"`
 	Fix      string `json:"fix"`
+	Sure     string `json:"sure"` // measured, likely, hint
+	Else     string `json:"else"` // what could also explain it
 }
 
 type Stat struct {
@@ -133,7 +135,10 @@ func countLog(l []string, re *regexp.Regexp) (n int, last string) {
 // diagnose turns the measurements into findings, worst first. Caller holds the lock.
 func (a *App) diagnose() []Finding {
 	var out []Finding
-	add := func(level, title, ev, fix string) { out = append(out, Finding{level, title, ev, fix}) }
+	add := func(level, title, ev, fix string) {
+		sure, other := certainty(title)
+		out = append(out, Finding{level, title, ev, fix, sure, other})
+	}
 	d := &a.d
 
 	if a.linkErr != "" {
@@ -474,6 +479,18 @@ func (a *App) diagnose() []Finding {
 		}
 	}
 
+	if n := len(d.Spikes); n > 0 {
+		own := 0
+		for _, s := range d.Spikes {
+			if s.Scan {
+				own++
+			}
+		}
+		if rest := n - own; rest >= 10 && rest*20 > len(d.Ticks) {
+			add("info", "The router often answers slowly", fmt.Sprintf("%d of %d answers took over %d ms, not counting this app's own scans.", rest, len(d.Ticks), spikeMs), "Compare with the same test over the LAN cable. If only Wi-Fi is slow, look at the channel and turn off the laptop's Wi-Fi power saving for the test.")
+		}
+	}
+
 	rank := map[string]int{"critical": 0, "warning": 1, "info": 2, "good": 3}
 	if len(d.Ticks) > 0 {
 		h := time.Duration(len(d.Ticks)) * tickEvery
@@ -591,4 +608,48 @@ func neighbourOverlap(own AP, scan []AP) (evidence string, best int) {
 		}
 	}
 	return strings.Join(hit, ", "), best
+}
+
+// certainties: how far each finding can be trusted, and what else would look the same.
+var certainties = []struct{ title, sure, other string }{
+	{"cannot read", "measured", ""},
+	{"cannot measure", "measured", ""},
+	{"connection itself drops", "measured", "a fault of this laptop's Wi-Fi card or driver, if no other device drops at the same time"},
+	{"nothing gets through", "measured", "the laptop's Wi-Fi power saving or driver, or the router being overloaded"},
+	{"even over the cable", "measured", "the laptop's LAN adapter or docking station"},
+	{"internet line drops", "measured", "both test servers being blocked, although a web request failed as well"},
+	{"had to reconnect", "measured", "a restart of the router or a planned nightly reconnect"},
+	{"website names", "measured", "a side effect of a short drop"},
+	{"More than one device hands out", "measured", ""},
+	{"same address", "likely", "a device that changes its hardware address, such as a phone with private addresses"},
+	{"flooded", "likely", "a lot of multicast from TV over IP or a camera"},
+	{"refused", "likely", "a weak signal at that moment, or a wrong password saved on this laptop"},
+	{"logged off", "measured", "a restart or channel change of the box"},
+	{"got no address", "measured", "a very weak signal just after joining"},
+	{"LAN connection runs at only", "measured", "the cable or adapter used for the test"},
+	{"keeps vanishing", "likely", "a restart of the box, a Wi-Fi schedule, a radar pause or a scan that missed it"},
+	{"suspiciously weak", "hint", "a reduced transmit power, or a spot that happens to be bad for 2.4 GHz"},
+	{"incompatible security", "measured", ""},
+	{"do not use the same security", "hint", "nothing at all: most devices cope with this mix"},
+	{"two bands of one box", "hint", ""},
+	{"unable to join", "hint", "all your devices being new enough"},
+	{"get in each other's way", "likely", ""},
+	{"overlap your 2.4 GHz", "likely", "networks that are strong but rarely send"},
+	{"clings", "hint", "the scan being older than the laptop's last move"},
+	{"keeps hopping", "hint", "someone carrying the laptop around"},
+	{"No connection in some rooms", "measured", "the laptop still reconnecting during the test"},
+	{"Weak Wi-Fi in some rooms", "measured", "the laptop clinging to a far box"},
+	{"log shows internet drops", "likely", "planned work of the provider or a restart"},
+	{"devices failed to log in", "likely", "a neighbour's device trying the wrong network"},
+	{"radar channel changes", "measured", ""},
+	{"answers slowly", "likely", "Wi-Fi power saving of the laptop"},
+}
+
+func certainty(title string) (sure, other string) {
+	for _, c := range certainties {
+		if strings.Contains(title, c.title) {
+			return c.sure, c.other
+		}
+	}
+	return "hint", ""
 }

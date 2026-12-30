@@ -215,6 +215,34 @@ type FritzWLAN struct {
 	Band       string `json:"band"`
 	Clients    int    `json:"clients"`
 }
+
+// WifiClient is a device on one radio of a FRITZ! box.
+type WifiClient struct {
+	MAC    string `json:"mac"`
+	IP     string `json:"ip"`
+	Band   string `json:"band"`
+	Signal int    `json:"signal"` // percent, as FRITZ! reports it
+	Mbit   int    `json:"mbit"`
+	Width  int    `json:"width"`
+}
+
+func fritzBand(f, channel string) string {
+	switch {
+	case strings.HasPrefix(f, "24") || strings.HasPrefix(f, "2.4"):
+		return "2.4 GHz"
+	case strings.HasPrefix(f, "5"):
+		return "5 GHz"
+	case strings.HasPrefix(f, "6"):
+		return "6 GHz"
+	}
+	if c := atoi64(channel); c > 14 {
+		return "5 GHz"
+	} else if c > 0 {
+		return "2.4 GHz"
+	}
+	return "?"
+}
+
 type MeshLink struct {
 	Device string `json:"device"`
 	Via    string `json:"via"`
@@ -238,6 +266,7 @@ type FritzInfo struct {
 	WLAN      []FritzWLAN       `json:"wlan"`
 	DHCP      map[string]string `json:"dhcp,omitempty"`
 	Hosts     []FritzHost       `json:"hosts"`
+	Clients   []WifiClient      `json:"clients"`
 	Mesh      []MeshLink        `json:"mesh"`
 	Log       []string          `json:"log"`
 	Problems  []string          `json:"problems"`
@@ -319,22 +348,7 @@ func fetchFritz(ctx context.Context, ip, user, pass string) (*FritzInfo, error) 
 	} else if err != nil {
 		miss("DSL values", err)
 	}
-	for i := 1; i <= 5; i++ {
-		s := fmt.Sprintf("WLANConfiguration:%d", i)
-		m, err := f.call(ctx, s, "GetInfo")
-		if err != nil {
-			if !errors.Is(err, errNoService) {
-				miss(s, err)
-			}
-			continue
-		}
-		w := FritzWLAN{Service: i, Enabled: m["NewEnable"] == "1", SSID: m["NewSSID"], Channel: m["NewChannel"],
-			Standard: m["NewStandard"], Encryption: m["NewBeaconType"], Band: m["NewX_AVM-DE_FrequencyBand"]}
-		if a, err := f.call(ctx, s, "GetTotalAssociations"); err == nil {
-			w.Clients = int(atoi64(a["NewTotalAssociations"]))
-		}
-		info.WLAN = append(info.WLAN, w)
-	}
+	f.readWLAN(ctx, info, miss)
 	if m, err := f.call(ctx, "LANHostConfigManagement:1", "GetInfo"); err == nil {
 		info.DHCP = map[string]string{"enabled": m["NewDHCPServerEnable"], "from": m["NewMinAddress"], "to": m["NewMaxAddress"], "dns": m["NewDNSServers"]}
 	}
@@ -353,6 +367,34 @@ func fetchFritz(ctx context.Context, ip, user, pass string) (*FritzInfo, error) 
 		miss("mesh overview", err)
 	}
 	return info, nil
+}
+
+// readWLAN reads every radio and the devices on it.
+func (f *FritzClient) readWLAN(ctx context.Context, info *FritzInfo, miss func(string, error)) {
+	for i := 1; i <= 5; i++ {
+		s := fmt.Sprintf("WLANConfiguration:%d", i)
+		m, err := f.call(ctx, s, "GetInfo")
+		if err != nil {
+			if !errors.Is(err, errNoService) {
+				miss(s, err)
+			}
+			continue
+		}
+		w := FritzWLAN{Service: i, Enabled: m["NewEnable"] == "1", SSID: m["NewSSID"], Channel: m["NewChannel"],
+			Standard: m["NewStandard"], Encryption: m["NewBeaconType"], Band: m["NewX_AVM-DE_FrequencyBand"]}
+		if a, err := f.call(ctx, s, "GetTotalAssociations"); err == nil {
+			w.Clients = int(atoi64(a["NewTotalAssociations"]))
+			for k := 0; k < min(w.Clients, 64); k++ {
+				c, err := f.call(ctx, s, "GetGenericAssociatedDeviceInfo", "NewAssociatedDeviceIndex", strconv.Itoa(k))
+				if err != nil {
+					break // somebody left while we were counting
+				}
+				info.Clients = append(info.Clients, WifiClient{MAC: strings.ToLower(c["NewAssociatedDeviceMACAddress"]), IP: c["NewAssociatedDeviceIPAddress"], Band: fritzBand(w.Band, w.Channel),
+					Signal: int(atoi64(c["NewX_AVM-DE_SignalStrength"])), Mbit: int(atoi64(c["NewX_AVM-DE_Speed"])), Width: int(atoi64(c["NewX_AVM-DE_ChannelWidth"]))})
+			}
+		}
+		info.WLAN = append(info.WLAN, w)
+	}
 }
 
 // defaultUser finds the user name FRITZ!OS made up for boxes that only ask for a password.
@@ -450,6 +492,32 @@ func cleanLog(s string) (out []string) {
 		}
 	}
 	return
+}
+
+// radioOf tells which box and band a device was on when that box was last read. Caller holds the lock.
+func (a *App) radioOf(x *Device) string {
+	if x.MAC == "" {
+		return ""
+	}
+	if u := a.d.UniFi; u != nil {
+		for _, c := range u.Clients {
+			if strings.EqualFold(c.MAC, x.MAC) {
+				return fmt.Sprintf("Ubiquiti %s, %d dBm", c.Band, c.Signal)
+			}
+		}
+	}
+	for _, f := range a.d.Fritz {
+		for _, c := range f.Clients {
+			if c.MAC == x.MAC {
+				s := fmt.Sprintf("%s %s, signal %d %%", nz(f.Model, "FRITZ!"), c.Band, c.Signal)
+				if c.Mbit > 0 {
+					s += fmt.Sprintf(", %d Mbit/s", c.Mbit)
+				}
+				return s
+			}
+		}
+	}
+	return ""
 }
 
 func probeFritz(ctx context.Context, ip string) (model, fw string) {
