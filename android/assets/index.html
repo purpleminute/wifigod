@@ -1,7 +1,7 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wi-Fi Doctor</title>
+<!doctype html><html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wi-Fi Doctor</title>
 <style>
-:root{color-scheme:light dark;--bg:#f4f5f6;--card:#fff;--ink:#191919;--dim:#5e6266;--line:#e0e2e5;--s1:#257de0;--warn:#fbb315;--crit:#dc3c3d;--good:#0aac23;--btn:#1b64be}
-@media(prefers-color-scheme:dark){:root{--bg:#111;--card:#191919;--ink:#efefef;--dim:#a3a3a3;--line:#333;--s1:#338ced;--btn:#2370cd}}
+:root{color-scheme:light;--bg:#f4f5f6;--card:#fff;--ink:#191919;--dim:#5e6266;--line:#e0e2e5;--s1:#257de0;--warn:#fbb315;--crit:#dc3c3d;--good:#0aac23;--info:#338ced;--btn:#1b64be}
+:root[data-theme=dark]{color-scheme:dark;--bg:#111;--card:#191919;--ink:#efefef;--dim:#a3a3a3;--line:#333;--s1:#338ced;--btn:#2370cd}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,Roboto,sans-serif;padding-bottom:76px}
 main{padding:12px;max-width:700px;margin:auto}section{display:none}section.on{display:block}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
@@ -22,7 +22,7 @@ svg{width:100%;display:block}pre{white-space:pre-wrap;overflow-wrap:anywhere;fon
 <section id="join"><div class="card"><h2>Join test</h2><p class="d">The phone leaves the Wi-Fi, joins again and times each stage. Turn mobile data off first. Best run it in a room where devices hang.</p><label>Rounds<select id="rounds"><option>3<option selected>5<option>10<option>20</select></label><button class="b m" id="bJ">Start</button><p class="d" id="jMsg" style="margin-top:10px" role="status"></p></div><div class="card"><h2>Results</h2><div id="jo"></div></div></section>
 <section id="nets"><div class="card"><h2>Our radios</h2><p class="d" id="nMsg"></p><div id="own"></div></div><div class="card"><h2>Other networks</h2><p class="d">Tap a name if it is yours too.</p><div id="oth"></div></div></section>
 <section id="rep"><div class="card"><h2>Findings</h2><div id="fi"></div></div><div class="card"><h2>Report for Claude</h2><p class="d">Paste it into the chat together with the laptop report.</p><button class="b m" id="bC">Copy report</button><button class="b" id="bS">Share report</button><button class="b" id="bV">Show report</button><p class="d" id="rMsg" role="status" style="margin-top:10px"></p><pre id="rp" hidden></pre></div>
-<div class="card"><h2>More</h2><label>Also ping this address<input id="extra" inputmode="decimal" placeholder="Access point, e.g. 192.168.178.20"></label><button class="b" id="bF">Add floor</button><button class="b" id="bR">Delete all measurements</button></div></section>
+<div class="card"><h2>More</h2><label>Also ping this address<input id="extra" inputmode="decimal" placeholder="Access point, e.g. 192.168.178.20"></label><button class="b" id="bT"></button><button class="b" id="bF">Add floor</button><button class="b" id="bR">Delete all measurements</button></div></section>
 </main><nav id="nav"></nav>
 <script src="logic.js"></script><script>
 "use strict";
@@ -76,7 +76,8 @@ $("#bC").onclick=()=>{const t=report(S);Phone.copy(t);$("#rMsg").textContent=`Co
 $("#bV").onclick=()=>{const p=$("#rp");p.hidden=!p.hidden;p.textContent=report(S);$("#bV").textContent=p.hidden?"Show report":"Hide report"};
 $("#extra").onchange=e=>{S.extra=e.target.value.trim();Phone.setExtraTarget(S.extra);saveNow()};
 $("#bF").onclick=()=>{const b=$("#bF");if($("#nf"))return;const i=document.createElement("input");i.id="nf";i.placeholder="Name, e.g. Upstairs, then Enter";b.after(i);i.focus();i.onchange=()=>{const v=i.value.trim();i.remove();if(v&&!S.floors.includes(v)){S.floors.push(v);S.floor=v;fill();saveNow();b.textContent="Add floor ("+S.floors.length+")"}}};
-let rs=0;$("#bR").onclick=e=>{if(!rs){e.target.textContent="Tap again to delete everything";rs=setTimeout(()=>{rs=0;e.target.textContent="Delete all measurements"},4000);return}clearTimeout(rs);rs=0;e.target.textContent="Delete all measurements";const o=S;S=fresh();S.floors=o.floors;S.floor=o.floor;S.own=o.own;S.extra=o.extra;saveNow();fill();draw()};
+let rs=0;$("#bR").onclick=e=>{if(!rs){e.target.textContent="Tap again to delete everything";rs=setTimeout(()=>{rs=0;e.target.textContent="Delete all measurements"},4000);return}clearTimeout(rs);rs=0;e.target.textContent="Delete all measurements";const o=S;S=fresh();S.floors=o.floors;S.floor=o.floor;S.own=o.own;S.extra=o.extra;S.light=o.light;saveNow();fill();draw()};
+const theme=()=>{document.documentElement.dataset.theme=S.light?"light":"dark";$("#bT").textContent=S.light?"Dark mode":"Light mode"};$("#bT").onclick=()=>{S.light=!S.light;theme();saveNow()};theme();
 let n=0;function step(){try{const d=JSON.parse(Phone.poll());if(!d.error){st=d;ingest(S,d)}}catch(e){}if(Date.now()>measuringPause)draw();if(++n%30===0)saveNow()}
 fill();draw();step();setInterval(step,1000);
 </script></body></html>

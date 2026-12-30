@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-const appVersion = "1.0"
+const appVersion = "1.1"
 
 // Missing / lost markers used in the ping series.
 const (
@@ -51,6 +51,7 @@ type Link struct {
 	TxRetries  uint32  `json:"txRetries"`
 	TxFailed   uint32  `json:"txFailed"`
 	BeaconLoss uint32  `json:"beaconLoss"`
+	PowerSave  int     `json:"powerSave"` // 0 unknown, 1 on, 2 off
 }
 
 // NetInfo describes how this laptop currently reaches the network.

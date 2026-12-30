@@ -28,6 +28,7 @@ public class MainActivity extends Activity {
         web = new WebView(this);
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setTextZoom(100);
+        web.setBackgroundColor(0xff111111); // no white flash before the page is drawn
         web.setWebViewClient(new WebViewClient() {
             // The page is part of the app. Nothing else may ever load next to the bridge.
             @Override

@@ -97,6 +97,12 @@ func (a *App) handler(host string) http.Handler {
 		defer cancel()
 		f, err := fetchFritz(ctx, q.IP, strings.TrimSpace(q.User), q.Pass)
 		if err != nil {
+			a.mu.Lock()
+			if a.d.FritzFail == nil {
+				a.d.FritzFail = map[string]Failure{}
+			}
+			a.d.FritzFail[q.IP] = Failure{time.Now().UnixMilli(), err.Error()}
+			a.mu.Unlock()
 			return nil, err
 		}
 		a.mu.Lock()
@@ -107,10 +113,7 @@ func (a *App) handler(host string) http.Handler {
 			}
 		}
 		a.d.Fritz = append(keep, f)
-		for id, ap := range a.d.Seen {
-			ap.Own = true
-			a.d.Seen[id] = ap
-		}
+		delete(a.d.FritzFail, f.IP)
 		a.applyFritzHosts()
 		a.mu.Unlock()
 		a.save()
@@ -348,6 +351,9 @@ func (a *App) state(mins int) map[string]any {
 	sortIPs(ips)
 	for _, ip := range ips {
 		x := *d.Devices[ip]
+		if a.behindRouter(&x) {
+			x.Vendor, x.Via = "", "Answered by the router, probably a VPN client"
+		}
 		devs = append(devs, &x)
 	}
 	fr := []map[string]any{}

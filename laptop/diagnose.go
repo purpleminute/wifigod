@@ -107,8 +107,10 @@ func apName(p AP) string {
 
 var (
 	sysReject = regexp.MustCompile(`(?i)ASSOC-REJECT|AUTH-REJECT|SSID-TEMP-DISABLED|4-way handshake failed|authentication with \S+ timed out|association with \S+ timed out|denied (authentication|association)|no-secrets|event (8002|11006) `)
-	sysKick   = regexp.MustCompile(`(?i)(deauthenticated|disassociated) from|deauthenticating from`)
-	sysDHCP   = regexp.MustCompile(`(?i)dhcp4.*(timed out|timeout)|ip-config-unavailable`)
+	// "deauthenticating from ... by local choice" is the laptop leaving by itself, for example at a restart.
+	sysKick = regexp.MustCompile(`(?i)(deauthenticated|disassociated) from|connection to \S+ lost`)
+	// Every normal start says "beginning transaction (timeout in 45 seconds)", so the word alone means nothing.
+	sysDHCP = regexp.MustCompile(`(?i)dhcp4.*(request timed out|-> (timeout|fail))|ip-config-unavailable`)
 
 	logRadar = regexp.MustCompile(`(?i)radar|dfs`)
 	logDSL   = regexp.MustCompile(`(?i)dsl.*(unterbroch|getrennt|synchronisierung beginnt|antwortet nicht|interrupt|disconnect|no response|not respond|synchronization (starts|begins))|pppoe-fehler|pppoe error|zeitüberschreitung bei der ppp|ppp.*(timeout|timed out)|anmeldung beim internetanbieter.*fehlgeschlagen|(internetverbindung|internet connection).*(getrennt|unterbroch|clear|disconnect|interrupt)`)
@@ -195,7 +197,7 @@ func (a *App) diagnose() []Finding {
 			"The access point answered but turned the laptop away, or stopped answering while the laptop was joining. Usual reasons: the password or security mode is not identical on every box, or the access point is overloaded or stuck. Note which radio is named, and turn that box's Wi-Fi off as a test.")
 	}
 	if n, l := countLog(d.WifiLog, sysKick); n > 0 {
-		add("warning", "The laptop was logged off from an access point", fmt.Sprintf("%s. For example: %s", plural2(n), l), "The reason in the line helps to find the cause. \"by local choice\" means the laptop left by itself.")
+		add("warning", "The laptop was logged off from an access point", fmt.Sprintf("%s. For example: %s", plural2(n), l), "The reason in the line helps to find the cause.")
 	}
 	if n, l := countLog(d.WifiLog, sysDHCP); n > 0 {
 		add("critical", "The laptop joined the network but got no address", fmt.Sprintf("%s. For example: %s", plural2(n), l), "The way from the access point to the FRITZ!Box is broken at that moment, or two devices hand out addresses. Check the cable and switch in between.")
@@ -239,22 +241,41 @@ func (a *App) diagnose() []Finding {
 				pmf[p.PMF] = true
 			}
 		}
-		if len(sec) > 1 {
+		if level := securityGap(bySSID[s]); level != "" {
 			var ev []string
 			for k, v := range sec {
 				ev = append(ev, k+": "+strings.Join(v, ", "))
 			}
 			sort.Strings(ev)
-			add("critical", "The access points use different security for \""+s+"\"", strings.Join(ev, ". ")+".",
-				"Devices save one kind of security per name, and can refuse or fail to join when the next access point offers another. Set the same mode everywhere. WPA2 (CCMP) on all of them is the safest choice while troubleshooting. FRITZ!Box: Wi-Fi > Security (WLAN > Sicherheit). Ubiquiti: Wi-Fi network settings > Security protocol.")
+			switch level {
+			case "critical":
+				add(level, "The access points use incompatible security for \""+s+"\"", strings.Join(ev, ". ")+".",
+					"A device that joined one of them can be turned away by the other. Set the same mode everywhere. WPA2 (CCMP) on all of them is the safest choice while troubleshooting. FRITZ!Box: Wi-Fi > Security (WLAN > Sicherheit). Ubiquiti: Wi-Fi network settings > Security protocol.")
+			case "warning":
+				add(level, "The boxes do not use the same security for \""+s+"\"", strings.Join(ev, ". ")+".",
+					"WPA2 works on all of them, so most devices cope. Some hang when they move from a WPA3 box to a WPA2 box. Set the same mode on every box to rule that out.")
+			default:
+				add(level, "The two bands of one box differ in security for \""+s+"\"", strings.Join(ev, ". ")+".",
+					"Usually harmless, because WPA2 works on both. Worth a try only if single devices hang when they change band.")
+			}
 		} else if len(pmf) > 1 {
-			add("warning", "The access points protect \""+s+"\" differently", "Protected management frames (PMF) differ between the access points.", "Set PMF the same on all of them, \"optional\" at most.")
+			lv := "info"
+			if pmf["required"] {
+				lv = "warning"
+			}
+			add(lv, "The radios protect \""+s+"\" differently", "Protected management frames (PMF) differ between them.", "Set PMF the same on all of them, \"optional\" at most.")
+		}
+		var strict []string
+		for _, p := range bySSID[s] {
+			if p.Security == "WPA3" || p.PMF == "required" {
+				strict = append(strict, apName(p))
+			}
+		}
+		if len(strict) > 0 {
+			add("warning", "Some devices may see \""+s+"\" but be unable to join", "WPA3 only, or protected management frames required, on "+strings.Join(strict, ", ")+". Older phones, printers and smart home devices cannot do that.", "Switch to WPA2, or to the mixed WPA2 + WPA3 mode once everything is stable.")
 		}
 		for k, v := range sec {
-			switch {
-			case k == "WPA3" || pmf["required"]:
-				add("warning", "Some devices may see \""+s+"\" but be unable to join", "It demands "+k+" with protected management frames on "+strings.Join(v, ", ")+". Older phones, printers and smart home devices cannot do that.", "Switch to WPA2, or to the mixed WPA2 + WPA3 mode once everything is stable.")
-			case strings.HasPrefix(k, "WPA (") || k == "WPA+WPA2" || strings.HasPrefix(k, "WEP"):
+			if strings.HasPrefix(k, "WPA (") || k == "WPA+WPA2" || strings.HasPrefix(k, "WEP") {
 				add("warning", "Outdated security on \""+s+"\"", k+" on "+strings.Join(v, ", ")+".", "Set WPA2 (CCMP). The old modes are unsafe, slow the network down and make some new devices refuse to join.")
 			}
 		}
@@ -305,6 +326,15 @@ func (a *App) diagnose() []Finding {
 			add("info", "A radio uses a channel that must make way for radar", apName(p)+". When it detects radar it has to switch channel at once, and the network vanishes for a moment, on some channels for up to 10 minutes.",
 				"If the network disappears completely now and then, set 5 GHz to channel 36 as a test.")
 			break
+		}
+	}
+	for _, p := range own {
+		if ev, best := neighbourOverlap(p, d.APs); ev != "" {
+			fix := "No other channel of 1, 6 and 11 is clearly better here. Move devices to 5 GHz."
+			if best > 0 {
+				fix = fmt.Sprintf("Channel %d is much quieter in the last scan. Set it as a fixed channel with 20 MHz.", best)
+			}
+			add("warning", "Strong networks overlap your 2.4 GHz channel", fmt.Sprintf("%s is overlapped by %s.", apName(p), ev), fix+" The other networks can also be your own gadgets, such as a printer or a camera with its own Wi-Fi: look at the names under \"Networks nearby\".")
 		}
 	}
 	strong := map[int]int{}
@@ -392,7 +422,7 @@ func (a *App) diagnose() []Finding {
 			}
 		}
 		if n, l := countLog(f.Log, logDSL); n > 0 {
-			add(pick(n >= 3, "critical", "warning"), who+": the log shows internet drops", fmt.Sprintf("%s. Latest: %s", plural2(n), l), "Compare the times with when people noticed the drops. If they match, it is the line and not the Wi-Fi.")
+			add(pick(busyDay(f.Log, logDSL), "critical", "warning"), who+": the log shows internet drops", fmt.Sprintf("%s. Latest: %s", plural2(n), l), "Compare the times with when people noticed the drops. If they match, it is the line and not the Wi-Fi.")
 		}
 		if n, l := countLog(f.Log, logRadar); n > 0 {
 			add("critical", who+": the log shows radar channel changes", fmt.Sprintf("%s. Latest: %s", plural2(n), l), "Set 5 GHz to channel 36 in Wi-Fi > Wireless Channel (WLAN > Funkkanal), otherwise the network keeps vanishing for minutes.")
@@ -477,4 +507,88 @@ func plural2(n int) string {
 		return "1 log entry"
 	}
 	return fmt.Sprintf("%d log entries", n)
+}
+
+// busyDay reports three or more matches on one day. One a day can be the provider's nightly reconnect.
+func busyDay(l []string, re *regexp.Regexp) bool {
+	n := map[string]int{}
+	for _, s := range l {
+		if len(s) >= 8 && re.MatchString(s) {
+			if n[s[:8]]++; n[s[:8]] >= 3 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func loginModes(sec string) []string {
+	switch sec {
+	case "WPA2", "WPA+WPA2":
+		return []string{"psk"}
+	case "WPA2+WPA3":
+		return []string{"psk", "sae"}
+	case "WPA3":
+		return []string{"sae"}
+	}
+	return []string{sec}
+}
+
+// securityGap rates how badly the security of radios with one name differs:
+// critical if two have no mode in common, warning between boxes, info inside one box.
+func securityGap(l []AP) string {
+	level := ""
+	for i, p := range l {
+		for _, q := range l[i+1:] {
+			if p.Security == q.Security {
+				continue
+			}
+			common := false
+			for _, m := range loginModes(p.Security) {
+				common = common || contains(loginModes(q.Security), m)
+			}
+			switch {
+			case !common:
+				return "critical"
+			case !sameBox(p.BSSID, q.BSSID):
+				level = "warning"
+			case level == "":
+				level = "info"
+			}
+		}
+	}
+	return level
+}
+
+// neighbourOverlap finds strong networks beside, not on, our 2.4 GHz channel. Those are the harmful ones:
+// on the same channel the radios at least take turns. best is a clearly quieter channel, or 0.
+func neighbourOverlap(own AP, scan []AP) (evidence string, best int) {
+	if own.Band != "2.4 GHz" {
+		return "", 0
+	}
+	var hit []string
+	noise := func(ch int) (mw float64) {
+		for _, p := range scan {
+			if gap := p.Channel - ch; p.Band == own.Band && !sameBox(p.BSSID, own.BSSID) && gap > -4 && gap < 4 {
+				mw += math.Pow(10, float64(p.Signal)/10)
+			}
+		}
+		return
+	}
+	for _, p := range scan {
+		gap := p.Channel - own.Channel
+		if !p.Own && p.Band == own.Band && gap != 0 && gap > -4 && gap < 4 && p.Signal >= -70 {
+			hit = append(hit, fmt.Sprintf("channel %d at %d dBm", p.Channel, p.Signal))
+		}
+	}
+	if len(hit) == 0 {
+		return "", 0
+	}
+	low := noise(own.Channel) / 4
+	for _, c := range []int{1, 6, 11} {
+		if n := noise(c); c != own.Channel && n < low {
+			best, low = c, n
+		}
+	}
+	return strings.Join(hit, ", "), best
 }

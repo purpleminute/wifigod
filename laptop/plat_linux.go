@@ -63,6 +63,27 @@ const (
 )
 
 func nlDump(cmd uint8, ifindex int) ([]genetlink.Message, error) {
+	return nlAsk(cmd, ifindex, netlink.Request|netlink.Dump)
+}
+
+func powerSave(ifindex int) int {
+	msgs, err := nlAsk(62, ifindex, netlink.Request) // NL80211_CMD_GET_POWER_SAVE
+	if err != nil {
+		return 0
+	}
+	for _, m := range msgs {
+		if ad, err := netlink.NewAttributeDecoder(m.Data); err == nil {
+			for ad.Next() {
+				if ad.Type() == 93 { // NL80211_ATTR_PS_STATE
+					return 2 - int(ad.Uint32()&1)
+				}
+			}
+		}
+	}
+	return 0
+}
+
+func nlAsk(cmd uint8, ifindex int, flags netlink.HeaderFlags) ([]genetlink.Message, error) {
 	c, err := genetlink.Dial(nil)
 	if err != nil {
 		return nil, err
@@ -79,7 +100,7 @@ func nlDump(cmd uint8, ifindex int) ([]genetlink.Message, error) {
 	if err != nil {
 		return nil, err
 	}
-	return c.Execute(genetlink.Message{Header: genetlink.Header{Command: cmd, Version: 1}, Data: d}, f.ID, netlink.Request|netlink.Dump)
+	return c.Execute(genetlink.Message{Header: genetlink.Header{Command: cmd, Version: 1}, Data: d}, f.ID, flags)
 }
 
 type scanBSS struct {
@@ -226,6 +247,7 @@ func (linuxPlat) WifiLink() (Link, error) {
 	if !l.Connected {
 		return l, nil
 	}
+	l.PowerSave = powerSave(ifc.Index)
 	bss, err := readScan(ifc)
 	if err != nil {
 		return l, err

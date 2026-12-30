@@ -11,11 +11,12 @@ import (
 )
 
 var (
-	reMAC  = regexp.MustCompile(`(?i)\b([0-9a-f]{2}([:-])[0-9a-f]{2}[:-][0-9a-f]{2})[:-][0-9a-f]{2}[:-][0-9a-f]{2}[:-]([0-9a-f]{2})\b`)
-	reIP4  = regexp.MustCompile(`\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b`)
-	reIP6  = regexp.MustCompile(`[0-9a-fA-F:]{6,}`)
-	reLong = regexp.MustCompile(`\b\+?\d{7,}\b`)
-	reMail = regexp.MustCompile(`[\w.+-]+@[\w.-]+`)
+	reMAC    = regexp.MustCompile(`(?i)\b([0-9a-f]{2}([:-])[0-9a-f]{2}[:-][0-9a-f]{2})[:-][0-9a-f]{2}[:-][0-9a-f]{2}[:-]([0-9a-f]{2})\b`)
+	reIP4    = regexp.MustCompile(`\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b`)
+	reIP6    = regexp.MustCompile(`[0-9a-fA-F:]{6,}`)
+	reHexMAC = regexp.MustCompile(`(?i)\b[0-9a-f]{12}\b`)
+	reLong   = regexp.MustCompile(`\b\+?\d{7,}\b`)
+	reMail   = regexp.MustCompile(`[\w.+-]+@[\w.-]+`)
 )
 
 // maskMAC keeps maker and last part: enough to tell devices apart.
@@ -23,25 +24,44 @@ func maskMAC(s string) string { return reMAC.ReplaceAllString(s, "$1$2..$2..$2$3
 
 // mask removes what identifies the household to outsiders.
 func mask(s string) string {
+	s = maskAddrs(s)
+	s = reMail.ReplaceAllString(s, "[mail address]")
+	return reLong.ReplaceAllString(s, "[number]")
+}
+
+// maskAddrs hides addresses only. The finished report runs through it once more as a safety net.
+func maskAddrs(s string) string {
 	s = maskMAC(s)
-	s = reIP4.ReplaceAllStringFunc(s, func(ip string) string {
-		if strings.HasPrefix(addrKind(ip), "private") || ip == "1.1.1.1" || ip == "8.8.8.8" || ip == "0.0.0.0" {
-			return ip
+	s = reHexMAC.ReplaceAllStringFunc(s, func(m string) string { // names such as Plug-a1b2c3d4e5f6
+		if strings.ContainsAny(strings.ToLower(m), "abcdef") && strings.ContainsAny(m, "0123456789") {
+			return m[:6] + ".." + m[10:]
 		}
-		return "[public address]"
+		return m
 	})
 	s = reIP6.ReplaceAllStringFunc(s, func(m string) string {
 		t := strings.Trim(m, ":")
 		if strings.HasSuffix(m, "::") {
 			t += "::"
 		}
-		if a, err := netip.ParseAddr(t); err == nil && a.Is6() {
-			return "[IPv6 address]"
+		if strings.HasPrefix(m, "::") {
+			t = "::" + t
 		}
-		return m
+		a, err := netip.ParseAddr(t)
+		if err != nil || !a.Is6() {
+			return m
+		}
+		// Local ones go too: their last half usually contains the full hardware address.
+		if a.IsPrivate() || a.IsLinkLocalUnicast() || a.IsLoopback() {
+			return "[local IPv6]"
+		}
+		return "[public IPv6]"
 	})
-	s = reMail.ReplaceAllString(s, "[mail address]")
-	return reLong.ReplaceAllString(s, "[number]")
+	return reIP4.ReplaceAllStringFunc(s, func(ip string) string {
+		if strings.HasPrefix(addrKind(ip), "private") || ip == "1.1.1.1" || ip == "8.8.8.8" || ip == "0.0.0.0" {
+			return ip
+		}
+		return "[public address]"
+	})
 }
 
 func ts(ms int64) string { return time.UnixMilli(ms).Format("02.01. 15:04:05") }
@@ -109,6 +129,12 @@ func (a *App) report() string {
 			p("- Problem while measuring: %s", mask(e))
 		}
 	}
+	switch a.link.PowerSave {
+	case 1:
+		p("- Wi-Fi power saving of the laptop: on (this alone can cause ping spikes)")
+	case 2:
+		p("- Wi-Fi power saving of the laptop: off")
+	}
 	if d.DHCP != nil {
 		if d.DHCP.OK {
 			p("- Devices handing out addresses (DHCP): %s", strings.Join(d.DHCP.Servers, ", "))
@@ -166,7 +192,7 @@ func (a *App) report() string {
 	if len(d.WifiLog) > 0 {
 		l := d.WifiLog[max(0, len(d.WifiLog)-120):]
 		p("\n## Wi-Fi notes of the laptop's operating system (last %d lines)\n```", len(l))
-		for _, x := range l {
+		for _, x := range tidyLog(l) {
 			p("%s", strings.ReplaceAll(mask(x), "```", "'''"))
 		}
 		p("```")
@@ -240,6 +266,9 @@ func (a *App) report() string {
 		if len(x.OldMACs) > 0 {
 			hw += " (earlier: " + maskMAC(strings.Join(x.OldMACs, ", ")) + ")"
 		}
+		if a.behindRouter(x) {
+			x = &Device{Name: nz(x.Name, "(answered by the router itself, probably a VPN client)"), Via: "router", Last: x.Last}
+		}
 		p("| %s | %s | %s | %s | %s | %s | %s |", ip, cell(mask(x.Name)), hw, cell(m), cell(x.Version), x.Via, ts(x.Last))
 	}
 
@@ -247,6 +276,7 @@ func (a *App) report() string {
 		p("\n## Internet connection according to the FRITZ!Box")
 		p("- %s, up for %s, last error %s, link %s (%s), %d/%d kbit/s, address: %s", w.Status, dur(w.UptimeSec*1000), nz(w.LastError, "none"), w.Link, w.Access, w.DownKbit, w.UpKbit, w.AddrKind)
 	}
+	a.reportFritzStatus(p)
 	for _, f := range d.Fritz {
 		p("\n## %s at %s", cell(f.Model), f.IP)
 		p("- Read %s, FRITZ!OS %s, running for %s", ts(f.Fetched), f.Firmware, dur(f.UptimeSec*1000))
@@ -307,7 +337,7 @@ func (a *App) report() string {
 			p("- %s over %s: down %.0f, up %.0f Mbit/s. Internet ping %.0f idle, %.0f ms loaded. Router ping %.0f idle, %.0f ms loaded", ts(s.T), w, s.DownMbit, s.UpMbit, s.IdlePing, s.LoadPing, s.RouterIdle, s.RouterLoad)
 		}
 	}
-	return b.String()
+	return maskAddrs(b.String())
 }
 
 func opt(n int) string {
@@ -356,4 +386,39 @@ func (a *App) reportTimeline(p func(string, ...any)) {
 		}
 		p("%s |", row)
 	}
+}
+
+// reportFritzStatus says why there is, or is not, a router log in this report.
+func (a *App) reportFritzStatus(p func(string, ...any)) {
+	gw := a.net.Gateway
+	for _, f := range a.d.Fritz {
+		if f.IP == gw {
+			gw = ""
+		}
+	}
+	if gw == "" && len(a.d.FritzFail) == 0 {
+		return
+	}
+	p("\n## Router log")
+	if _, tried := a.d.FritzFail[gw]; gw != "" && !tried {
+		p("- NOT READ: nobody has logged in to the router at %s in the app (tab \"Router and access point\"). Its event log, Wi-Fi settings and device list are therefore missing here.", gw)
+	}
+	for ip, f := range a.d.FritzFail {
+		p("- READ FAILED for %s at %s: %s", ip, ts(f.T), mask(f.Err))
+	}
+}
+
+var reNM = regexp.MustCompile(`<(info|warn)>\s+\[[\d.]+\]\s*`)
+
+// tidyLog drops lines that only repeat others.
+func tidyLog(l []string) (out []string) {
+	seen := map[string]bool{}
+	for _, s := range l {
+		if strings.Contains(s, "p2p-dev-") || seen[s] {
+			continue
+		}
+		seen[s] = true
+		out = append(out, reNM.ReplaceAllString(s, ""))
+	}
+	return
 }

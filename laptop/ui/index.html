@@ -1,13 +1,14 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Wi-Fi Doctor</title>
 <link rel="icon" href="data:,">
+<script>try{document.documentElement.dataset.theme=localStorage.theme==="light"?"light":"dark"}catch(e){}</script>
 <style>
 :root{color-scheme:light;--bg:#f4f5f6;--card:#fff;--ink:#191919;--dim:#5e6266;--line:#e0e2e5;--s1:#257de0;--s2:#f47230;--s3:#00b894;--s4:#f2a600;--s5:#ee7fac;--s6:#008a17;--s7:#6a4ce2;--good:#0aac23;--warn:#fbb315;--crit:#dc3c3d;--btn:#1b64be}
-@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#111;--card:#191919;--ink:#efefef;--dim:#a3a3a3;--line:#333;--s1:#338ced;--s2:#e76624;--s3:#00a888;--s4:#d28e05;--s5:#e24d8b;--s6:#0aac23;--s7:#9887ef;--btn:#2370cd}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#111;--card:#191919;--ink:#efefef;--dim:#a3a3a3;--line:#333;--s1:#338ced;--s2:#e76624;--s3:#00a888;--s4:#d28e05;--s5:#e24d8b;--s6:#0aac23;--s7:#9887ef;--btn:#2370cd}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,"Segoe UI",Ubuntu,sans-serif}
 header{background:var(--card);border-bottom:1px solid var(--line);padding:12px 20px 0;position:sticky;top:0;z-index:5}
@@ -50,7 +51,7 @@ ol{padding-left:20px;margin:0}ol li{margin-bottom:8px}
 </style>
 </head>
 <body>
-<header><div class="top"><h1>Wi-Fi Doctor</h1><div id="status" role="status">Starting…</div></div>
+<header><div class="top"><h1>Wi-Fi Doctor</h1><div id="status" role="status">Starting…</div><button id="bTheme" style="margin-left:auto"></button></div>
 <nav role="tablist" id="nav"></nav></header>
 <main>
 <div id="notes"></div>
@@ -257,6 +258,8 @@ const small=(id,p,t)=>$(id).onclick=async e=>{const b=e.target,o=b.textContent;b
 small("#bScan","scan","Scanning…");small("#bSweep","sweep","Searching…");
 $("#bSpeed").onclick=async e=>{const b=e.target;b.disabled=true;b.textContent="Testing…";try{await post("speed");b.textContent="Run speed test"}catch(x){b.textContent=x.message;setTimeout(()=>b.textContent="Run speed test",5000)}b.disabled=false;load()};
 $("#range").onchange=load;
+const theme=t=>{if(t){document.documentElement.dataset.theme=t;try{localStorage.theme=t}catch(e){}}$("#bTheme").textContent=document.documentElement.dataset.theme==="dark"?"Light mode":"Dark mode";drawMap()};
+$("#bTheme").onclick=()=>theme(document.documentElement.dataset.theme==="dark"?"light":"dark");theme();
 show(TABS.some(t=>t[0]===location.hash.slice(1))?location.hash.slice(1):"live");load();loadFloors();setInterval(load,3000);
 </script>
 </body>

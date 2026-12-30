@@ -33,7 +33,7 @@ The app targets API 28 on purpose: Android does not let apps with a newer target
 
 ## Status
 
-Tested with simulated devices only. Not yet confirmed on a real Wi-Fi card, FRITZ!Box, UniFi access point or phone.
+The laptop app has run on a real Linux laptop behind a FRITZ!Box. The FRITZ!Box login, the UniFi login, the Windows build and the Android app are only tested with simulated devices so far.
 
 ## Privacy
 

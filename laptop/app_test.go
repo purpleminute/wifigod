@@ -317,7 +317,7 @@ func TestRadioFindings(t *testing.T) {
 	for _, x := range a.diagnose() {
 		all += x.Title + "\n"
 	}
-	for _, w := range []string{"keeps vanishing", "suspiciously weak", "different security", "More than one device", "refused"} {
+	for _, w := range []string{"keeps vanishing", "suspiciously weak", "incompatible security", "More than one device", "refused"} {
 		if !strings.Contains(all, w) {
 			t.Errorf("missing %q in\n%s", w, all)
 		}
@@ -387,5 +387,81 @@ func TestSpeedTransfer(t *testing.T) {
 	}
 	if m := mask("deauthenticated from f4:92:bf:00:00:11 at 10:00:01"); m != "deauthenticated from f4:92:bf:..:..:11 at 10:00:01" {
 		t.Fatal(m)
+	}
+}
+
+// Lines from a healthy laptop: a normal start, a service restart and a reboot. None of them is a fault.
+func TestHealthyHomeRaisesNoAlarm(t *testing.T) {
+	a := newApp(demoPlat{}, "")
+	a.net = NetInfo{IP: "192.168.178.57", Gateway: "192.168.178.1", OnWifi: true, DNS: []string{"192.168.178.1", "fd00:1::5054:36ff:fe00:1", "2001:db8:827:900:5054:36ff:fe00:1"}}
+	a.d.Settings.SSIDs = []string{"Home"}
+	a.d.WifiLog = []string{
+		"2026-01-01T10:00:00+0100 pc NetworkManager[1]: <info>  [1700000000.3246] dhcp4 (wlan0): activation: beginning transaction (timeout in 45 seconds)",
+		"2026-01-01T10:00:00+0100 pc NetworkManager[1]: <info>  [1700000000.3246] device (p2p-dev-wlan0): supplicant management interface state: associated -> completed",
+		"2026-01-01T10:10:00+0100 pc kernel: wlan0: deauthenticating from b4:fc:7d:00:00:20 by local choice (Reason: 3=DEAUTH_LEAVING)",
+		"2026-01-01T10:10:00+0100 pc wpa_supplicant[2]: wlan0: CTRL-EVENT-DISCONNECTED bssid=b4:fc:7d:00:00:20 reason=3 locally_generated=1",
+	}
+	f5, f24 := demoAP("Home", "b4:fc:7d:00:00:20", 0, 5260, 80, "WPA2+WPA3", "optional", -1), demoAP("Home", "b4:fc:7d:00:00:21", 0, 2437, 20, "WPA2", "off", -1)
+	f5.Signal, f24.Signal, f5.Own, f24.Own = -59, -49, true, true
+	nb := func(ch, sig int) AP {
+		return AP{SSID: "x", BSSID: "02:00:00:00:00:01", Band: "2.4 GHz", Channel: ch, Signal: sig}
+	}
+	a.d.APs = []AP{f5, f24, nb(1, -80), nb(3, -55), nb(3, -58), nb(6, -75)}
+	a.d.Seen = map[string]AP{f5.BSSID: f5, f24.BSSID: f24}
+	a.d.Devices["192.168.178.1"] = &Device{IP: "192.168.178.1", MAC: "b4:fc:7d:00:00:01", Vendor: "FRITZ!", Name: "fritz.box"}
+	a.d.Devices["192.168.178.201"] = &Device{IP: "192.168.178.201", MAC: "b4:fc:7d:00:00:01", Vendor: "FRITZ!"}
+	a.d.Devices["192.168.178.22"] = &Device{IP: "192.168.178.22", MAC: "02:aa:bb:cc:11:22", Name: "Plug-02aabbcc1122"}
+	a.watch("192.168.178.201", "vpn", "device")
+	feed(a, time.Now().Add(-time.Minute), 10, []float32{3, 14, 14, -1}, Link{Present: true, Connected: true, SSID: "Home", BSSID: f5.BSSID, Signal: -59})
+	if len(a.d.Events) != 0 {
+		t.Errorf("events: %+v", a.d.Events)
+	}
+	overlap := false
+	for _, f := range a.diagnose() {
+		if f.Level == "critical" {
+			t.Errorf("false alarm: %+v", f)
+		}
+		if strings.Contains(f.Title, "logged off") || strings.Contains(f.Title, "no address") {
+			t.Errorf("false alarm: %+v", f)
+		}
+		overlap = overlap || strings.Contains(f.Title, "overlap") && strings.Contains(f.Evidence, "channel 3 at -55") && strings.Contains(f.Fix, "Channel 11 ")
+	}
+	if !overlap {
+		t.Error("overlapping neighbours not reported")
+	}
+	r := a.report()
+	for _, bad := range []string{"2001:db8", "fd00:1", "fe00:1", "02aabbcc1122", "p2p-dev", "[number]"} {
+		if strings.Contains(r, bad) {
+			t.Error("report contains", bad)
+		}
+	}
+	for _, want := range []string{"[public IPv6]", "[local IPv6]", "NOT READ: nobody has logged in", "answered by the router itself", "10:10:00"} {
+		if !strings.Contains(r, want) {
+			t.Error("report lacks", want)
+		}
+	}
+	a.d.FritzFail = map[string]Failure{"192.168.178.1": {1, "rejected"}}
+	if r = a.report(); !strings.Contains(r, "READ FAILED for 192.168.178.1") || strings.Contains(r, "NOT READ") {
+		t.Error("failed login not explained")
+	}
+	a.d.WifiLog = []string{"pc NetworkManager[1]: <info> dhcp4 (wlan0): state changed unknown -> timeout", "pc kernel: wlan0: deauthenticated from b4:fc:7d:00:00:20 (Reason: 6=CLASS2)"}
+	n := 0
+	for _, f := range a.diagnose() {
+		if strings.Contains(f.Title, "no address") || strings.Contains(f.Title, "logged off") {
+			n++
+		}
+	}
+	if n != 2 {
+		t.Error("real faults must still be reported, got", n)
+	}
+}
+
+func TestSecurityGap(t *testing.T) {
+	r := func(b, s string) AP { return AP{BSSID: b, Security: s} }
+	x, y, z := "b4:fc:7d:00:00:20", "b4:fc:7d:00:00:21", "f4:92:bf:00:00:11"
+	for want, l := range map[string][]AP{"": {r(x, "WPA2"), r(z, "WPA2")}, "info": {r(x, "WPA2+WPA3"), r(y, "WPA2")}, "warning": {r(x, "WPA2+WPA3"), r(y, "WPA2"), r(z, "WPA2")}, "critical": {r(x, "WPA2"), r(z, "WPA3")}} {
+		if g := securityGap(l); g != want {
+			t.Errorf("want %q got %q", want, g)
+		}
 	}
 }

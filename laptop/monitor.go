@@ -32,6 +32,11 @@ type Target struct {
 	streak int
 }
 
+type Failure struct {
+	T   int64  `json:"t"`
+	Err string `json:"err"`
+}
+
 type Event struct {
 	Start  int64  `json:"start"`
 	End    int64  `json:"end"` // 0 = still going
@@ -103,32 +108,33 @@ type Settings struct {
 
 // Data is everything that is saved to disk. Passwords are never in here.
 type Data struct {
-	Started  int64              `json:"started"`
-	Ticks    []int64            `json:"ticks"`
-	Targets  []*Target          `json:"targets"`
-	Signal   []int16            `json:"signal"` // 0 = not on Wi-Fi
-	OnCable  []bool             `json:"onCable"`
-	Events   []Event            `json:"events"`
-	DNSRuns  int                `json:"dnsRuns"`
-	DNSFails int                `json:"dnsFails"`
-	PubFails int                `json:"pubFails"` // same moments, public DNS server also failed
-	DNSms    []float32          `json:"dnsMs"`
-	Devices  map[string]*Device `json:"devices"`
-	APs      []AP               `json:"aps"`
-	APTime   int64              `json:"apTime"`
-	Seen     map[string]AP      `json:"seen"` // every own radio seen this session
-	WAN      *WANInfo           `json:"wan"`
-	Fritz    []*FritzInfo       `json:"fritz"`
-	UniFi    *UniFiInfo         `json:"unifi"`
-	DHCP     *DHCPResult        `json:"dhcp"`
-	WifiLog  []string           `json:"wifiLog"`
-	Scans    int                `json:"scans"`
-	SeenN    map[string]int     `json:"seenN"`  // in how many scans each own radio was heard
-	Missed   map[string]int     `json:"missed"` // scans in a row without it, while the same box's other band was strong
-	Survey   []SurveyPoint      `json:"survey"`
-	Floors   []Floor            `json:"floors"`
-	Speed    []SpeedResult      `json:"speed"`
-	Settings Settings           `json:"settings"`
+	Started   int64              `json:"started"`
+	Ticks     []int64            `json:"ticks"`
+	Targets   []*Target          `json:"targets"`
+	Signal    []int16            `json:"signal"` // 0 = not on Wi-Fi
+	OnCable   []bool             `json:"onCable"`
+	Events    []Event            `json:"events"`
+	DNSRuns   int                `json:"dnsRuns"`
+	DNSFails  int                `json:"dnsFails"`
+	PubFails  int                `json:"pubFails"` // same moments, public DNS server also failed
+	DNSms     []float32          `json:"dnsMs"`
+	Devices   map[string]*Device `json:"devices"`
+	APs       []AP               `json:"aps"`
+	APTime    int64              `json:"apTime"`
+	Seen      map[string]AP      `json:"seen"` // every own radio seen this session
+	WAN       *WANInfo           `json:"wan"`
+	Fritz     []*FritzInfo       `json:"fritz"`
+	FritzFail map[string]Failure `json:"fritzFail"` // last failed login per address
+	UniFi     *UniFiInfo         `json:"unifi"`
+	DHCP      *DHCPResult        `json:"dhcp"`
+	WifiLog   []string           `json:"wifiLog"`
+	Scans     int                `json:"scans"`
+	SeenN     map[string]int     `json:"seenN"`  // in how many scans each own radio was heard
+	Missed    map[string]int     `json:"missed"` // scans in a row without it, while the same box's other band was strong
+	Survey    []SurveyPoint      `json:"survey"`
+	Floors    []Floor            `json:"floors"`
+	Speed     []SpeedResult      `json:"speed"`
+	Settings  Settings           `json:"settings"`
 }
 
 type App struct {
@@ -446,7 +452,7 @@ func (a *App) record(now time.Time, res []float32, link Link, linkUnknown bool) 
 			continue
 		}
 		i, open := a.devEv[t.ID]
-		bad := t.streak >= failAfter && cond != "wifi" && cond != "router"
+		bad := t.streak >= failAfter && cond != "wifi" && cond != "router" && !a.behindRouter(d.Devices[t.IP])
 		if bad && !open {
 			a.devEv[t.ID] = a.addEvent(Event{Start: ms - int64((failAfter-1)*int(tickEvery/time.Millisecond)), Kind: "device", Target: t.Name, Text: t.Name + " stopped answering while the router still worked"})
 		} else if t.streak == 0 && open {
@@ -752,6 +758,12 @@ func (a *App) noteDevice(ip, mac string, now int64) {
 	dev.MAC, dev.Last, dev.Vendor = mac, now, vendorOf(mac, false)
 }
 
+// behindRouter: the router answers for this address with its own hardware address, as it does for VPN clients.
+func (a *App) behindRouter(x *Device) bool {
+	gw := a.d.Devices[a.net.Gateway]
+	return x != nil && gw != nil && x.IP != gw.IP && x.MAC != "" && x.MAC == gw.MAC
+}
+
 func (a *App) applyFritzHosts() {
 	for _, f := range a.d.Fritz {
 		if f.IP != a.net.Gateway {
@@ -781,6 +793,9 @@ func (a *App) autoWatch() {
 	sortIPs(ips)
 	for _, ip := range ips {
 		d := a.d.Devices[ip]
+		if a.behindRouter(d) {
+			continue
+		}
 		if ip == a.net.Gateway {
 			for _, t := range a.d.Targets {
 				if t.ID == "router" && d.Model != "" {
